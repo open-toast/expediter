@@ -1,7 +1,7 @@
 [versions]
 kotlin = "2.4.21"
 serialization = "1.11.0"
-asm = "9.10.1"
+asm = "9.11.1"
 clikt = "5.2.1"
 
 nexus = "2.0.0"
