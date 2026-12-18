@@ -47,7 +47,7 @@ java {
     targetCompatibility = JavaVersion.VERSION_11
 }
 
-tasks.withType<KotlinCompile> {
+kotlin {
     compilerOptions {
         jvmTarget = JvmTarget.JVM_11
         languageVersion = KotlinVersion.KOTLIN_2_0
@@ -57,6 +57,17 @@ tasks.withType<KotlinCompile> {
 }
 
 tasks {
+    compileTestKotlin {
+        compilerOptions {
+            jvmTarget = JvmTarget.JVM_17
+        }
+    }
+
+    compileTestJava {
+        sourceCompatibility = JavaVersion.VERSION_17.toString()
+        targetCompatibility = JavaVersion.VERSION_17.toString()
+    }
+
     test {
         useJUnitPlatform()
 
