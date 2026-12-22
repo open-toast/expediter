@@ -20,6 +20,8 @@ object IssueOrder {
         it.caller
     }, {
         it.target
+    }, {
+        it.description
     })
 
     val TYPE: Comparator<Issue> = compareBy({
@@ -28,5 +30,11 @@ object IssueOrder {
         it.target
     }, {
         it.caller
+    }, {
+        it.description
     })
+
+    // Tiebreaker for issues that share a caller and a target, e.g. two missing methods of the same type.
+    // Without it, their relative order is that of the hash set they are collected in and varies between runs.
+    private val Issue.description get() = toString()
 }
