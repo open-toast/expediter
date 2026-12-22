@@ -35,7 +35,15 @@ class ApplicationType(
     override val descriptor: TypeDescriptor,
     val memberAccess: Set<MemberAccess>,
     val referencedTypes: Set<String>,
-    val source: ClassfileSource
+    val source: ClassfileSource,
+    /**
+     * Types whose methods are invoked via interface method references, i.e. the types that the code expects to be interfaces.
+     */
+    val interfaceMethodOwners: Set<String> = emptySet(),
+    /**
+     * Types whose methods are invoked via class method references, i.e. the types that the code expects to be classes.
+     */
+    val classMethodOwners: Set<String> = emptySet()
 ) : Type {
     override fun toString() = "ApplicationType[$name]"
 }
