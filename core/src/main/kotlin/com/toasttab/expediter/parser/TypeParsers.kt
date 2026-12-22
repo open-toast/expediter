@@ -106,7 +106,14 @@ private class ApplicationTypeParser(private val source: ClassfileSource) : Class
                 )
 
                 referencedTypes.addAll(SignatureParser.parseMethod(descriptor).referencedTypes())
-                referencedTypes.add(owner)
+
+                if (owner.startsWith('[')) {
+                    // methods can be invoked on arrays, e.g. `Foo[].clone()`, in which case
+                    // the owner is an array descriptor, and the referenced type is its element type
+                    referencedTypes.addAll(SignatureParser.parseInternalType(owner).referencedTypes())
+                } else {
+                    referencedTypes.add(owner)
+                }
             }
 
             override fun visitFieldInsn(opcode: Int, owner: String, name: String, descriptor: String) {
