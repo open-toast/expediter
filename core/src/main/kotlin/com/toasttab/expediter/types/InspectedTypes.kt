@@ -61,17 +61,12 @@ class ApplicationTypeContainer(
          */
         private fun displayNames(files: List<File>): List<String> {
             val segments = files.map { it.invariantSeparatorsPath.split('/').filter(String::isNotEmpty) }
-            val maxDepth = segments.maxOf { it.size }
 
-            for (depth in 1..maxDepth) {
-                val names = segments.map { it.takeLast(depth).joinToString("/") }
-
-                if (names.toSet().size == names.size || depth == maxDepth) {
-                    return names
-                }
-            }
-
-            return files.map { it.name }
+            return (1..segments.map { it.size }.max())
+                .asSequence()
+                .map { depth -> segments.map { it.takeLast(depth).joinToString("/") } }
+                .firstOrNull { names -> names.distinct().size == names.size }
+                ?: files.map { it.invariantSeparatorsPath }
         }
     }
 }

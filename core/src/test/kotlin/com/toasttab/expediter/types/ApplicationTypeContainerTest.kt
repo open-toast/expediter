@@ -50,6 +50,15 @@ class ApplicationTypeContainerTest {
     }
 
     @Test
+    fun `files that cannot be told apart are described by their paths`() {
+        val container = ApplicationTypeContainer.create(
+            listOf(type("a/A", "/libs/lib.jar"), type("a/A", "/libs/lib.jar"))
+        )
+
+        expectThat(container.duplicates).containsExactly(Issue.DuplicateType("a/A", listOf("/libs/lib.jar", "/libs/lib.jar")))
+    }
+
+    @Test
     fun `first occurrence of a duplicated type wins`() {
         val container = ApplicationTypeContainer.create(
             listOf(
