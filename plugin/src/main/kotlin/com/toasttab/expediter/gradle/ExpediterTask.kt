@@ -173,8 +173,15 @@ abstract class ExpediterTask @Inject constructor(objects: ObjectFactory) : Defau
             }
         }.toSet()
 
-        val typeSources = applicationSourcesList + files.sources() + projectOutputDirs.sources() + projectOutputFiles.sources() +
-            sourceSetOutputs.map { ClassfileSource(it, ClassfileSourceType.PROJECT) }
+        // When a type is duplicated, the first occurrence is the one that is inspected. Project classes
+        // go first, as they do on a typical runtime classpath, so that they win over their duplicates in dependencies.
+        val typeSources = linkedSetOf<ClassfileSource>().apply {
+            addAll(sourceSetOutputs.map { ClassfileSource(it, ClassfileSourceType.PROJECT) })
+            addAll(projectOutputDirs.sources())
+            addAll(projectOutputFiles.sources())
+            addAll(applicationSourcesList)
+            addAll(files.sources())
+        }
 
         logger.info("type sources = {}", typeSources)
 

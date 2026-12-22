@@ -20,6 +20,7 @@ import com.toasttab.expediter.parser.SignatureParser
 import com.toasttab.expediter.parser.TypeSignature
 import com.toasttab.expediter.provider.PlatformTypeProvider
 import com.toasttab.expediter.roots.RootSelector
+import java.io.File
 import java.util.LinkedList
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentMap
@@ -50,7 +51,27 @@ class ApplicationTypeContainer(
                 }
             }
 
-            return ApplicationTypeContainer(types, duplicates.map { (k, v) -> Issue.DuplicateType(k, v.map { it.file.name }) })
+            return ApplicationTypeContainer(types, duplicates.map { (k, v) -> Issue.DuplicateType(k, displayNames(v.map { it.file })) })
+        }
+
+        /**
+         * Describes the files by their names. If the names are ambiguous, e.g. `build/classes/java/main`
+         * and `build/classes/kotlin/main`, they are qualified with as many parent directories as it takes
+         * to tell the files apart, e.g. `java/main` and `kotlin/main`.
+         */
+        private fun displayNames(files: List<File>): List<String> {
+            val segments = files.map { it.invariantSeparatorsPath.split('/').filter(String::isNotEmpty) }
+            val maxDepth = segments.maxOf { it.size }
+
+            for (depth in 1..maxDepth) {
+                val names = segments.map { it.takeLast(depth).joinToString("/") }
+
+                if (names.toSet().size == names.size || depth == maxDepth) {
+                    return names
+                }
+            }
+
+            return files.map { it.name }
         }
     }
 }
