@@ -16,10 +16,44 @@
 package com.toasttab.expediter.provider
 
 import com.toasttab.expediter.parser.TypeParsers
+import protokt.v1.toasttab.expediter.v1.TypeDescriptor
+import java.lang.module.ModuleFinder
+import java.lang.module.ModuleReader
+import java.lang.module.ModuleReference
+import java.util.concurrent.ConcurrentHashMap
 
+/**
+ * Provides the public APIs of the JVM that is running this code.
+ *
+ * Types are read from the system modules of the runtime image and are limited to the packages
+ * that the modules export unconditionally. This mirrors `ct.sym`, which backs [JvmTypeProvider]:
+ * JDK internals such as `jdk.internal.misc` are not visible, whereas modules that are defined
+ * to the application class loader rather than to the platform class loader, e.g. `jdk.compiler`, are.
+ */
 object PlatformClassloaderTypeProvider : PlatformTypeProvider {
-    override fun lookupPlatformType(name: String) =
-        ClassLoader.getPlatformClassLoader().getResourceAsStream("$name.class")?.use {
+    // maps the internal name of each unconditionally exported package to the system module that contains it
+    private val exportedPackages: Map<String, ModuleReference> by lazy {
+        val packages = hashMapOf<String, ModuleReference>()
+
+        for (module in ModuleFinder.ofSystem().findAll()) {
+            for (export in module.descriptor().exports()) {
+                if (!export.isQualified) {
+                    packages[export.source().replace('.', '/')] = module
+                }
+            }
+        }
+
+        packages
+    }
+
+    private val readers = ConcurrentHashMap<ModuleReference, ModuleReader>()
+
+    override fun lookupPlatformType(name: String): TypeDescriptor? {
+        val module = exportedPackages[name.substringBeforeLast('/', "")] ?: return null
+        val reader = readers.computeIfAbsent(module) { it.open() }
+
+        return reader.open("$name.class").orElse(null)?.use {
             TypeParsers.typeDescriptor(it)
         }
+    }
 }
