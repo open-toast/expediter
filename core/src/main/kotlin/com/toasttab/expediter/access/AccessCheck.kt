@@ -103,7 +103,10 @@ object AccessCheck {
         }
     }
 
-    private fun samePackage(a: String, b: String) = a.substringBeforeLast('/') == b.substringBeforeLast('/')
+    private fun samePackage(a: String, b: String) = packageName(a) == packageName(b)
+
+    // classes in the default package have no '/' in their names
+    private fun packageName(type: String) = type.substringBeforeLast('/', "")
 
     private fun sameNest(a: String, b: String) = a.substringBefore('$') == b.substringBefore('$')
 }
