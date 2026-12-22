@@ -26,6 +26,7 @@ import org.objectweb.asm.ClassReader.SKIP_CODE
 import org.objectweb.asm.ClassReader.SKIP_DEBUG
 import org.objectweb.asm.ClassReader.SKIP_FRAMES
 import org.objectweb.asm.ClassVisitor
+import org.objectweb.asm.ConstantDynamic
 import org.objectweb.asm.FieldVisitor
 import org.objectweb.asm.Handle
 import org.objectweb.asm.Label
@@ -135,6 +136,55 @@ private class ApplicationTypeParser(private val source: ClassfileSource) : Class
                 vararg bootstrapMethodArguments: Any?
             ) {
                 referencedTypes.addAll(SignatureParser.parseMethod(descriptor).referencedTypes())
+
+                // The bootstrap method itself (e.g. LambdaMetafactory) is deliberately not recorded:
+                // it is typically desugared on platforms that do not provide it. The method handles
+                // passed to it, however, are the targets of method references and lambdas,
+                // and are linked just like regular member accesses.
+                for (argument in bootstrapMethodArguments) {
+                    visitBootstrapMethodArgument(argument)
+                }
+            }
+
+            private fun visitBootstrapMethodArgument(argument: Any?) {
+                when (argument) {
+                    is Handle -> visitHandle(argument)
+                    is Type -> if (argument.sort == Type.METHOD) {
+                        referencedTypes.addAll(SignatureParser.parseMethod(argument.descriptor).referencedTypes())
+                    } else {
+                        referencedTypes.addAll(SignatureParser.parseType(argument.descriptor).referencedTypes())
+                    }
+                    is ConstantDynamic -> for (i in 0 until argument.bootstrapMethodArgumentCount) {
+                        visitBootstrapMethodArgument(argument.getBootstrapMethodArgument(i))
+                    }
+                }
+            }
+
+            private fun visitHandle(handle: Handle) {
+                val ref = MemberSymbolicReference(handle.name, handle.desc)
+
+                when (handle.tag) {
+                    Opcodes.H_GETFIELD, Opcodes.H_PUTFIELD ->
+                        refs.add(MemberAccess.FieldAccess(handle.owner, null, ref, FieldAccessType.INSTANCE))
+                    Opcodes.H_GETSTATIC, Opcodes.H_PUTSTATIC ->
+                        refs.add(MemberAccess.FieldAccess(handle.owner, null, ref, FieldAccessType.STATIC))
+                    Opcodes.H_INVOKEVIRTUAL ->
+                        refs.add(MemberAccess.MethodAccess(handle.owner, null, ref, MethodAccessType.VIRTUAL))
+                    Opcodes.H_INVOKESTATIC ->
+                        refs.add(MemberAccess.MethodAccess(handle.owner, null, ref, MethodAccessType.STATIC))
+                    Opcodes.H_INVOKESPECIAL, Opcodes.H_NEWINVOKESPECIAL ->
+                        refs.add(MemberAccess.MethodAccess(handle.owner, null, ref, MethodAccessType.SPECIAL))
+                    Opcodes.H_INVOKEINTERFACE ->
+                        refs.add(MemberAccess.MethodAccess(handle.owner, null, ref, MethodAccessType.INTERFACE))
+                }
+
+                if (handle.tag <= Opcodes.H_PUTSTATIC) {
+                    referencedTypes.addAll(SignatureParser.parseType(handle.desc).referencedTypes())
+                } else {
+                    referencedTypes.addAll(SignatureParser.parseMethod(handle.desc).referencedTypes())
+                }
+
+                referencedTypes.add(handle.owner)
             }
 
             override fun visitTryCatchBlock(start: Label?, end: Label?, handler: Label?, type: String?) {
