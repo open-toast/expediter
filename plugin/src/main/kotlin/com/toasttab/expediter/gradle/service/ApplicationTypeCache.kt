@@ -16,11 +16,14 @@
 package com.toasttab.expediter.gradle.service
 
 import com.toasttab.expediter.provider.ClasspathApplicationTypesProvider
+import com.toasttab.expediter.provider.JvmTypeProvider
+import com.toasttab.expediter.provider.PlatformTypeProvider
 import com.toasttab.expediter.types.ApplicationType
 import com.toasttab.expediter.types.ApplicationTypeContainer
 import com.toasttab.expediter.types.ClassfileSource
 import org.gradle.api.services.BuildService
 import org.gradle.api.services.BuildServiceParameters
+import java.io.Closeable
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -40,9 +43,25 @@ private value class Classpath(val sources: List<ClassfileSource>)
  * On top of that, whole containers are cached per list of sources, which lets multiple checks
  * over the same application classes, e.g. against different platforms, share the same container.
  */
-abstract class ApplicationTypeCache : BuildService<BuildServiceParameters.None> {
+abstract class ApplicationTypeCache : BuildService<BuildServiceParameters.None>, AutoCloseable {
     private val types = ConcurrentHashMap<ClassfileSource, List<ApplicationType>>()
     private val containers = ConcurrentHashMap<Classpath, ApplicationTypeContainer>()
+    private val jvmPlatforms = ConcurrentHashMap<Int, PlatformTypeProvider>()
+
+    /**
+     * Returns the platform APIs of the given Java version. Creating the provider involves indexing
+     * the `ct.sym` archive of the JDK, so providers are shared between the tasks of a build
+     * and closed when the build finishes.
+     */
+    fun jvmPlatform(jvmVersion: Int): PlatformTypeProvider = jvmPlatforms.computeIfAbsent(jvmVersion) {
+        JvmTypeProvider.forTarget(it)
+    }
+
+    override fun close() {
+        for (provider in jvmPlatforms.values) {
+            (provider as? Closeable)?.close()
+        }
+    }
 
     fun resolve(files: Iterable<ClassfileSource>): ApplicationTypeContainer = containers.computeIfAbsent(Classpath(files.toList())) { classpath ->
         ApplicationTypeContainer.create(classpath.sources.flatMap(::types))

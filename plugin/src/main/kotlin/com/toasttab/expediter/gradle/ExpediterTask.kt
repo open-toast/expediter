@@ -23,7 +23,6 @@ import com.toasttab.expediter.issue.IssueOrder
 import com.toasttab.expediter.issue.IssueReport
 import com.toasttab.expediter.parser.TypeParsers
 import com.toasttab.expediter.provider.InMemoryPlatformTypeProvider
-import com.toasttab.expediter.provider.JvmTypeProvider
 import com.toasttab.expediter.provider.PlatformClassloaderTypeProvider
 import com.toasttab.expediter.provider.PlatformTypeProvider
 import com.toasttab.expediter.provider.PlatformTypeProviderChain
@@ -136,7 +135,7 @@ abstract class ExpediterTask @Inject constructor(objects: ObjectFactory) : Defau
         val providers = mutableListOf<PlatformTypeProvider>()
 
         jvmVersion?.let {
-            providers.add(JvmTypeProvider.forTarget(it))
+            providers.add(cache.get().jvmPlatform(it))
         }
 
         val platformSourcesList = platformSources.get().toSet()

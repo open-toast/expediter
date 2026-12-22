@@ -23,6 +23,7 @@ import strikt.api.expectThrows
 import strikt.assertions.contains
 import strikt.assertions.isNotNull
 import strikt.assertions.isNull
+import java.io.Closeable
 
 /*
  * Copyright (c) 2026 Toast Inc.
@@ -117,6 +118,19 @@ class JvmTypeProviderTest {
         expectThrows<IllegalArgumentException> {
             JvmTypeProvider.forTarget(unsupported)
         }.get { message }.isNotNull().contains("Java $unsupported")
+    }
+
+    @Test
+    fun `provider can be closed`() {
+        val provider = JvmTypeProvider.forTarget(8)
+
+        expectThat(provider.lookupPlatformType("java/lang/Object")).isNotNull()
+
+        (provider as Closeable).close()
+
+        expectThrows<IllegalStateException> {
+            provider.lookupPlatformType("java/lang/Object")
+        }
     }
 
     @Test
