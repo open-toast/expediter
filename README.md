@@ -227,7 +227,9 @@ expediter {
         sourceSet("main")
     }
     platform {
-        androidSdk = 21
+        android {
+            sdk = 21
+        }
         configuration("runtimeClasspath")
     }
 }
@@ -258,7 +260,7 @@ You can filter out issues using the `Ignore` API or by checking in a file with k
 expediter {
     ignore {
         targetStartsWith("some/unused/Type")
-        file = "knownIssues.json"
+        file("knownIssues.json")
     }
 }
 ```
