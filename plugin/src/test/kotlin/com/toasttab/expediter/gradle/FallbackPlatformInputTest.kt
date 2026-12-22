@@ -55,4 +55,26 @@ class FallbackPlatformInputTest {
 
         expectThat(task.fallbackPlatformJvmVersion).isNull()
     }
+
+    @Test
+    fun `current JVM is not an input when the platform is described by files`() {
+        val platforms = listOf<ExpediterExtension.(String) -> Unit>(
+            { conf -> platform { animalSnifferConfiguration(conf) } },
+            { conf -> platform { expediterConfiguration(conf) } },
+            { conf -> platform { configuration(conf) } }
+        )
+
+        for (platform in platforms) {
+            val project = ProjectBuilder.builder().build()
+            project.pluginManager.apply("java")
+            project.pluginManager.apply(ExpediterPlugin::class.java)
+
+            project.configurations.create("platformFiles")
+            project.dependencies.add("platformFiles", project.files(project.file("platform.jar").apply { writeText("") }))
+
+            project.extensions.getByType<ExpediterExtension>().platform("platformFiles")
+
+            expectThat(project.tasks.named<ExpediterTask>("expediterDefault").get().fallbackPlatformJvmVersion).isNull()
+        }
+    }
 }
