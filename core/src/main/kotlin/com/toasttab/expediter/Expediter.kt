@@ -25,6 +25,7 @@ import com.toasttab.expediter.types.ApplicationType
 import com.toasttab.expediter.types.ApplicationTypeContainer
 import com.toasttab.expediter.types.InspectedTypes
 import com.toasttab.expediter.types.MemberAccess
+import com.toasttab.expediter.types.MemberSymbolicReference
 import com.toasttab.expediter.types.MethodAccessType
 import com.toasttab.expediter.types.OptionalResolvedTypeHierarchy
 import com.toasttab.expediter.types.PlatformType
@@ -52,6 +53,32 @@ class Expediter(
 
     private val inspectedTypes: InspectedTypes by lazy {
         InspectedTypes(appTypes, platformTypeProvider)
+    }
+
+    // members of each type indexed by their symbolic references, built on first use
+    private val memberIndex = hashMapOf<Type, Map<MemberSymbolicReference, MemberDescriptor>>()
+
+    private fun members(type: Type) = memberIndex.getOrPut(type) {
+        val members = hashMapOf<MemberSymbolicReference, MemberDescriptor>()
+
+        for (m in type.descriptor.members) {
+            // the first declaration wins, as it would in a linear scan
+            members.putIfAbsent(MemberSymbolicReference(m.requireRef.name, m.requireRef.signature), m)
+        }
+
+        members
+    }
+
+    private fun ResolvedTypeHierarchy.CompleteTypeHierarchy.resolveMember(access: MemberAccess): MemberWithDeclaringType? {
+        for (cls in filterToAccessType(access)) {
+            val member = members(cls)[access.ref]
+
+            if (member != null) {
+                return MemberWithDeclaringType(member, cls)
+            }
+        }
+
+        return null
     }
 
     private fun findIssues(appType: ApplicationType): Collection<Issue> {
@@ -198,16 +225,4 @@ private fun ResolvedTypeHierarchy.CompleteTypeHierarchy.filterToAccessType(acces
         // fields and methods, except for constructors can be declared on any type in the hierarchy
         allTypes
     }
-}
-
-private fun ResolvedTypeHierarchy.CompleteTypeHierarchy.resolveMember(access: MemberAccess): MemberWithDeclaringType? {
-    for (cls in filterToAccessType(access)) {
-        for (m in cls.descriptor.members) {
-            if (access.ref.same(m.requireRef)) {
-                return MemberWithDeclaringType(m, cls)
-            }
-        }
-    }
-
-    return null
 }
