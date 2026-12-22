@@ -24,6 +24,7 @@ import org.gradle.api.GradleException
 import org.gradle.api.Project
 import org.gradle.api.provider.Provider
 import org.gradle.api.tasks.SourceSetContainer
+import org.gradle.kotlin.dsl.findByType
 import org.gradle.kotlin.dsl.getByType
 import org.gradle.kotlin.dsl.newInstance
 import org.gradle.kotlin.dsl.register
@@ -64,6 +65,14 @@ abstract class ExpediterExtension(
     }
 
     private fun ExpediterTask.configureApplicationClasses(spec: ApplicationSpec) {
+        if (spec.sourceSets.isNotEmpty() && project.extensions.findByType<SourceSetContainer>() == null) {
+            throw GradleException(
+                "Task '$path' is set up to check the classes of source sets ${spec.sourceSets}, " +
+                    "which is the default when no application classes are configured, but project '${project.path}' has no JVM source sets. " +
+                    "In an Android project, select the variants to check with `expediter { application { android { variant(\"release\") } } }`."
+            )
+        }
+
         for (conf in spec.configurations) {
             artifactCollection(selector.artifacts(conf))
         }
