@@ -43,11 +43,18 @@ class AndroidPlatformIntegrationTest {
         val plain = IssueReport.fromJson(project.dir.resolve("build/expediter-plain.json").readText())
         val desugared = IssueReport.fromJson(project.dir.resolve("build/expediter-desugared.json").readText())
 
+        // descriptors can also come from a configuration which is declared by the build
+        val explicit = IssueReport.fromJson(project.dir.resolve("build/expediter-explicit.json").readText())
+
         expectThat(plain.issues).containsExactlyInAnyOrder(
             Issue.MissingType("test/Caller", "javax/management/Descriptor")
         )
 
         expectThat(desugared.issues).containsExactlyInAnyOrder(
+            Issue.MissingType("test/Caller", "javax/management/Descriptor")
+        )
+
+        expectThat(explicit.issues).containsExactlyInAnyOrder(
             Issue.MissingType("test/Caller", "javax/management/Descriptor")
         )
     }

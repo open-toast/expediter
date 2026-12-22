@@ -24,6 +24,12 @@ repositories {
     mavenCentral()
 }
 
+val descriptors by configurations.creating
+
+dependencies {
+    descriptors("com.toasttab.android:gummy-bears-api-21:0.17.0@expediter")
+}
+
 expediter {
     check("plain") {
         platform {
@@ -39,6 +45,12 @@ expediter {
                 sdk = 21
                 coreLibraryDesugaring = true
             }
+        }
+    }
+
+    check("explicit") {
+        platform {
+            expediterConfiguration(descriptors.name)
         }
     }
 }
