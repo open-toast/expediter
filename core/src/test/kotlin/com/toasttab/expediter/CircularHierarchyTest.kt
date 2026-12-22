@@ -23,6 +23,9 @@ import com.toasttab.expediter.types.ApplicationType
 import com.toasttab.expediter.types.ApplicationTypeContainer
 import com.toasttab.expediter.types.ClassfileSource
 import com.toasttab.expediter.types.ClassfileSourceType
+import com.toasttab.expediter.types.MemberAccess
+import com.toasttab.expediter.types.MemberSymbolicReference
+import com.toasttab.expediter.types.MethodAccessType
 import org.junit.jupiter.api.Test
 import protokt.v1.toasttab.expediter.v1.AccessProtection
 import protokt.v1.toasttab.expediter.v1.TypeDescriptor
@@ -30,6 +33,7 @@ import protokt.v1.toasttab.expediter.v1.TypeExtensibility
 import protokt.v1.toasttab.expediter.v1.TypeFlavor
 import strikt.api.expectThat
 import strikt.assertions.containsExactlyInAnyOrder
+import strikt.assertions.isEmpty
 import java.io.File
 
 class CircularHierarchyTest {
@@ -76,5 +80,37 @@ class CircularHierarchyTest {
         expectThat(findIssues(appType("lib/A", "lib/A"))).containsExactlyInAnyOrder(
             Issue.CircularApplicationSuperType("lib/A", setOf("lib/A"))
         )
+    }
+
+    @Test
+    fun `circular platform hierarchy is not reported against its callers`() {
+        val caller = ApplicationType(
+            descriptor("app/Caller", "java/lang/Object"),
+            setOf(
+                MemberAccess.MethodAccess(
+                    "platform/A",
+                    null,
+                    MemberSymbolicReference("run", "()V"),
+                    MethodAccessType.VIRTUAL
+                )
+            ),
+            setOf("platform/A"),
+            ClassfileSource(File("test.jar"), ClassfileSourceType.UNKNOWN)
+        )
+
+        val issues = Expediter(
+            Ignore.NOTHING,
+            ApplicationTypeContainer.create(listOf(caller)),
+            InMemoryPlatformTypeProvider(
+                listOf(
+                    descriptor("java/lang/Object", null),
+                    descriptor("platform/A", "platform/B"),
+                    descriptor("platform/B", "platform/A")
+                )
+            ),
+            RootSelector.All
+        ).findIssues()
+
+        expectThat(issues).isEmpty()
     }
 }

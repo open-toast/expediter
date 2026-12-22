@@ -85,7 +85,7 @@ sealed interface ResolvedTypeHierarchy : OptionalResolvedTypeHierarchy, Identifi
     class IncompleteTypeHierarchy(
         override val type: Type,
         val missingType: Set<OptionalType.MissingType>,
-        val circularType: Set<OptionalType.CircularType> = emptySet()
+        val circularType: Set<OptionalType.CircularType>
     ) : ResolvedTypeHierarchy
     class CompleteTypeHierarchy(override val type: Type, val superTypes: Iterable<Type>) : ResolvedTypeHierarchy {
         val allTypes: Sequence<Type> get() = sequenceOf(type) + superTypes

@@ -22,6 +22,7 @@ import com.toasttab.expediter.types.MethodAccessType
 import org.junit.jupiter.api.Test
 import strikt.api.expectThat
 import strikt.assertions.isEqualTo
+import strikt.assertions.isNull
 
 class IssueToStringTest {
     @Test
@@ -57,6 +58,13 @@ class IssueToStringTest {
         expectThat(
             Issue.CircularApplicationSuperType("com/example/Caller", setOf("com/example/Super")).toString()
         ).isEqualTo("com/example/Caller has a circular type hierarchy via type com/example/Super")
+    }
+
+    @Test
+    fun `CircularApplicationSuperType has no target`() {
+        expectThat(
+            Issue.CircularApplicationSuperType("com/example/Caller", setOf("com/example/Super")).target
+        ).isNull()
     }
 
     @Test
