@@ -16,6 +16,7 @@
 package com.toasttab.expediter.test.caller;
 
 import com.toasttab.expediter.test.MethodAccessChange;
+import com.toasttab.expediter.test.RemovedCastTarget;
 import com.toasttab.expediter.test.RemovedClass;
 import com.toasttab.expediter.test.RemovedFunctionalInterface;
 import com.toasttab.expediter.test.RemovedException;
@@ -46,5 +47,9 @@ public class MissingTypeCaller {
 
     boolean instanceofMissingType(Object o) {
         return o instanceof RemovedInstanceofTarget[];
+    }
+
+    Object castToMissingType(Object o) {
+        return (RemovedCastTarget) o;
     }
 }
