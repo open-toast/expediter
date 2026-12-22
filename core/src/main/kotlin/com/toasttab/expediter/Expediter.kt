@@ -124,6 +124,8 @@ class Expediter(
             }
         }
 
+        issues.addAll(findSupertypeKindIssues(appType))
+
         val missingTypes = hashSetOf<String>()
 
         for (refType in appType.referencedTypes) {
@@ -156,6 +158,30 @@ class Expediter(
             }
         }
     }
+
+    /**
+     * A class file names exactly one superclass, which must be a class, and a list of superinterfaces,
+     * which must be interfaces; otherwise loading the type fails with an `IncompatibleClassChangeError`.
+     */
+    private fun findSupertypeKindIssues(appType: ApplicationType): List<Issue> {
+        val issues = mutableListOf<Issue>()
+
+        appType.descriptor.superName?.let { superName ->
+            if (flavor(superName) == TypeFlavor.INTERFACE) {
+                issues.add(Issue.ApplicationSuperclassIsInterface(appType.name, superName))
+            }
+        }
+
+        for (superInterface in appType.descriptor.interfaces) {
+            if (flavor(superInterface) == TypeFlavor.CLASS) {
+                issues.add(Issue.ApplicationSuperInterfaceIsClass(appType.name, superInterface))
+            }
+        }
+
+        return issues
+    }
+
+    private fun flavor(type: String) = (inspectedTypes.resolveHierarchy(type) as? ResolvedTypeHierarchy)?.type?.descriptor?.flavor
 
     fun findIssues(): Set<Issue> {
         return (
