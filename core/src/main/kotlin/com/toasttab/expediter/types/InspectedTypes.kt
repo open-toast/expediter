@@ -59,20 +59,29 @@ class InspectedTypes(
     private val appTypes: ApplicationTypeContainer,
     private val platformTypeProvider: PlatformTypeProvider
 ) {
-    private val inspectedCache: ConcurrentMap<String, Type> = ConcurrentHashMap(appTypes.appTypes)
+    private val inspectedCache: ConcurrentMap<String, Type> = ConcurrentHashMap()
 
-    private val hierarchyCache: MutableMap<String, TypeHierarchy> = hashMapOf()
+    // Keyed by type rather than by name, because an application type and the platform type
+    // that shadows it share the same name but have different hierarchies.
+    private val hierarchyCache: MutableMap<Type, TypeHierarchy> = hashMapOf()
 
+    /**
+     * Resolves a type by name the way the runtime does. Platform types take precedence over application types
+     * of the same name, because class loaders delegate to the platform (boot) class loader first. For example,
+     * a copy of `org.json` bundled with an Android application is never loaded; the copy in the Android framework is.
+     */
     private fun lookup(signature: TypeSignature): Type? {
         return if (signature.isArray()) {
             if (signature.primitive || lookup(signature.scalarSignature()) != null) {
-                PlatformType(ArrayDescriptor.create(signature.name))
+                inspectedCache[signature.name] ?: inspectedCache.computeIfAbsent(signature.name) { name ->
+                    PlatformType(ArrayDescriptor.create(name))
+                }
             } else {
                 null
             }
         } else {
-            inspectedCache[signature.scalarName] ?: inspectedCache.computeIfAbsent(signature.scalarName) { _ ->
-                platformTypeProvider.lookupPlatformType(signature.scalarName)?.let(::PlatformType)
+            inspectedCache[signature.scalarName] ?: inspectedCache.computeIfAbsent(signature.scalarName) { name ->
+                platformTypeProvider.lookupPlatformType(name)?.let(::PlatformType) ?: appTypes.appTypes[name]
             }
         }
     }
@@ -82,7 +91,7 @@ class InspectedTypes(
      * i.e. the subtypes through which [type] was reached; used to detect circular hierarchies
      */
     private fun hierarchy(type: Type, descendants: Set<String> = emptySet()): TypeHierarchy {
-        val cached = hierarchyCache[type.name]
+        val cached = hierarchyCache[type]
 
         if (cached == null) {
             val superTypes = mutableSetOf<OptionalType>()
@@ -110,7 +119,7 @@ class InspectedTypes(
             }
 
             return TypeHierarchy(type, superTypes).also {
-                hierarchyCache[type.name] = it
+                hierarchyCache[type] = it
             }
         } else {
             return cached
