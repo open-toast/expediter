@@ -51,6 +51,21 @@ gradle.projectsEvaluated {
     }
 }
 
+// Work around a build cache bug in the testkit plugin: the `instrument` task writes a jar named after
+// the project version into its output directory, but the version is not part of its cache key
+// (the input jar is fingerprinted by content only). After a version bump with unchanged classes,
+// the task is restored from the build cache with the jar under its old name, and publishing
+// the testkit integration publication fails with "artifact file does not exist".
+gradle.projectsEvaluated {
+    allprojects {
+        val version = version.toString()
+
+        tasks.matching { it.name == "instrument" }.configureEach {
+            inputs.property("version", version)
+        }
+    }
+}
+
 group = "com.toasttab.expediter"
 
 dependencies {
