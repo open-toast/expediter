@@ -121,6 +121,19 @@ abstract class ExpediterTask @Inject constructor(objects: ObjectFactory) : Defau
     @get:PathSensitive(PathSensitivity.RELATIVE)
     abstract val ignoreFiles: ConfigurableFileCollection
 
+    /**
+     * The version of the JVM running the build, if its APIs are used as the platform because no platform
+     * is configured. In that case, the JVM determines the outcome of the task, so it has to be an input;
+     * otherwise, a report produced on one JVM could be reused from the build cache on another.
+     */
+    @get:Input
+    @get:Optional
+    val fallbackPlatformJvmVersion: Int?
+        get() = if (usesCurrentJvmAsPlatform()) Runtime.version().feature() else null
+
+    private fun usesCurrentJvmAsPlatform() =
+        jvmVersion == null && animalSnifferSignatures.isEmpty && typeDescriptors.isEmpty && platformArtifacts.isEmpty
+
     @Input
     var failOnIssues: Boolean = false
 
@@ -161,7 +174,7 @@ abstract class ExpediterTask @Inject constructor(objects: ObjectFactory) : Defau
             }
         }
 
-        if (jvmVersion == null && animalSnifferSignatures.isEmpty && typeDescriptors.isEmpty && platformSourcesList.isEmpty()) {
+        if (usesCurrentJvmAsPlatform()) {
             logger.warn("No platform APIs specified, falling back to the platform classloader of the current JVM.")
 
             providers.add(PlatformClassloaderTypeProvider)
