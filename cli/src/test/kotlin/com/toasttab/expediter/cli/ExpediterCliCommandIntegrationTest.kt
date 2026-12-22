@@ -65,16 +65,10 @@ class ExpediterCliCommandIntegrationTest {
         }
 
         expectThat(report.issues).contains(
-            Issue.MissingMember(
+            // the module system was introduced in Java 9
+            Issue.MissingType(
                 caller = "com/toasttab/expediter/provider/PlatformClassloaderTypeProvider",
-                member = MemberAccess.MethodAccess(
-                    "java/lang/ClassLoader",
-                    ref = MemberSymbolicReference(
-                        "getPlatformClassLoader",
-                        "()Ljava/lang/ClassLoader;"
-                    ),
-                    accessType = MethodAccessType.STATIC
-                )
+                target = "java/lang/module/ModuleFinder"
             )
         )
     }
