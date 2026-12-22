@@ -42,4 +42,14 @@ class JvmPlatformCacheTest {
             java8.lookupPlatformType("java/lang/Object")
         }
     }
+
+    @Test
+    fun `platform of the current jvm holds no resources to close`() {
+        // when the target matches the current JVM, its platform is read via the JVM itself and not from ct.sym
+        val current = cache.jvmPlatform(Runtime.version().feature())
+
+        cache.close()
+
+        expectThat(cache.jvmPlatform(Runtime.version().feature())).isSameInstanceAs(current)
+    }
 }
