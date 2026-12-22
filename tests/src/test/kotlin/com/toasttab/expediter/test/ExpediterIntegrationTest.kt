@@ -216,6 +216,21 @@ class ExpediterIntegrationTest {
             ),
 
             Issue.MissingType(
+                "com/toasttab/expediter/test/caller/TypeConstantCaller",
+                "com/toasttab/expediter/test/RemovedClassLiteral"
+            ),
+
+            Issue.MissingType(
+                "com/toasttab/expediter/test/caller/TypeConstantCaller",
+                "com/toasttab/expediter/test/RemovedArrayClassLiteral"
+            ),
+
+            Issue.MissingType(
+                "com/toasttab/expediter/test/caller/TypeConstantCaller",
+                "com/toasttab/expediter/test/RemovedMultiArrayElement"
+            ),
+
+            Issue.MissingType(
                 "com/toasttab/expediter/test/caller/MissingTypeCaller",
                 "com/toasttab/expediter/test/RemovedParamType"
             ),

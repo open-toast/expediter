@@ -30,6 +30,7 @@ import org.objectweb.asm.Label
 import org.objectweb.asm.MethodVisitor
 import org.objectweb.asm.Opcodes
 import org.objectweb.asm.Opcodes.ASM9
+import org.objectweb.asm.Type
 import protokt.v1.toasttab.expediter.v1.MemberDescriptor
 import protokt.v1.toasttab.expediter.v1.SymbolicReference
 import protokt.v1.toasttab.expediter.v1.TypeDescriptor
@@ -140,6 +141,21 @@ private class ApplicationTypeParser(private val source: ClassfileSource) : Class
 
             override fun visitTypeInsn(opcode: Int, type: String) {
                 referencedTypes.addAll(SignatureParser.parseInternalType(type).referencedTypes())
+            }
+
+            override fun visitMultiANewArrayInsn(descriptor: String, numDimensions: Int) {
+                referencedTypes.addAll(SignatureParser.parseType(descriptor).referencedTypes())
+            }
+
+            override fun visitLdcInsn(value: Any?) {
+                // class literals, e.g. `Foo.class`, and method type constants
+                if (value is Type) {
+                    if (value.sort == Type.METHOD) {
+                        referencedTypes.addAll(SignatureParser.parseMethod(value.descriptor).referencedTypes())
+                    } else {
+                        referencedTypes.addAll(SignatureParser.parseType(value.descriptor).referencedTypes())
+                    }
+                }
             }
         }
     }
