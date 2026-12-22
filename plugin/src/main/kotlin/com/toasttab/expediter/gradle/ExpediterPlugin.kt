@@ -23,6 +23,7 @@ import org.gradle.kotlin.dsl.create
 import org.gradle.kotlin.dsl.register
 import org.gradle.kotlin.dsl.registerIfAbsent
 import org.gradle.kotlin.dsl.withType
+import org.gradle.language.base.plugins.LifecycleBasePlugin
 
 class ExpediterPlugin : Plugin<Project> {
     override fun apply(project: Project) {
@@ -33,8 +34,12 @@ class ExpediterPlugin : Plugin<Project> {
             dependsOn(project.tasks.withType<ExpediterTask>())
         }
 
-        project.tasks.named("check") {
-            dependsOn("expedite")
+        // The check task is created by the lifecycle-base plugin, which is applied by the java,
+        // kotlin, and android plugins. Those may be applied after this plugin.
+        project.plugins.withType<LifecycleBasePlugin> {
+            project.tasks.named(LifecycleBasePlugin.CHECK_TASK_NAME) {
+                dependsOn("expedite")
+            }
         }
     }
 }
