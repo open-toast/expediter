@@ -41,6 +41,7 @@ import org.gradle.api.model.ObjectFactory
 import org.gradle.api.provider.ListProperty
 import org.gradle.api.provider.Property
 import org.gradle.api.tasks.CacheableTask
+import org.gradle.api.tasks.Classpath
 import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.InputFiles
 import org.gradle.api.tasks.Internal
@@ -53,6 +54,8 @@ import protokt.v1.toasttab.expediter.v1.TypeDescriptors
 import java.util.zip.GZIPInputStream
 import javax.inject.Inject
 
+// Class files and jars are declared as classpath inputs, so that the task can be reused from the build cache
+// across checkouts and machines: only their contents and order matter, not their absolute paths.
 @CacheableTask
 abstract class ExpediterTask @Inject constructor(objects: ObjectFactory) : DefaultTask(), TaskWithProjectOutputs {
     @get:Internal
@@ -61,27 +64,22 @@ abstract class ExpediterTask @Inject constructor(objects: ObjectFactory) : Defau
     @get:Internal
     internal val platformSources: ListProperty<ClassfileSource> = objects.listProperty(ClassfileSource::class.java)
 
-    @get:InputFiles
-    @get:PathSensitive(PathSensitivity.ABSOLUTE)
+    @get:Classpath
     abstract override val projectOutputFiles: ListProperty<RegularFile>
 
-    @get:InputFiles
-    @get:PathSensitive(PathSensitivity.ABSOLUTE)
+    @get:Classpath
     abstract override val projectOutputDirs: ListProperty<Directory>
 
     @get:Internal
     abstract val cache: Property<ApplicationTypeCache>
 
-    @get:InputFiles
-    @get:PathSensitive(PathSensitivity.ABSOLUTE)
+    @get:Classpath
     abstract val applicationArtifacts: ConfigurableFileCollection
 
-    @get:InputFiles
-    @get:PathSensitive(PathSensitivity.ABSOLUTE)
+    @get:Classpath
     abstract val platformArtifacts: ConfigurableFileCollection
 
-    @get:InputFiles
-    @get:PathSensitive(PathSensitivity.ABSOLUTE)
+    @get:Classpath
     abstract val files: ConfigurableFileCollection
 
     fun artifactCollection(artifactCollection: ArtifactCollection) {
