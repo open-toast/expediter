@@ -20,8 +20,13 @@ import com.toasttab.expediter.types.ClassfileSourceType
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import strikt.api.expectThat
+import strikt.api.expectThrows
 import strikt.assertions.containsExactlyInAnyOrder
+import strikt.assertions.endsWith
 import strikt.assertions.isEmpty
+import strikt.assertions.isNotNull
+import strikt.assertions.message
+import strikt.assertions.startsWith
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.OutputStream
@@ -71,6 +76,12 @@ class ClasspathScannerTest {
     fun `scans class files in the classes jar of an aar`() {
         val aar = File(dir, "lib.aar")
 
+        writeAar(aar)
+
+        expectThat(scan(aar)).containsExactlyInAnyOrder("A", "A.Inner", "B")
+    }
+
+    private fun writeAar(aar: File) {
         ZipOutputStream(aar.outputStream()).use { zip ->
             zip.putNextEntry(ZipEntry("AndroidManifest.xml"))
             zip.closeEntry()
@@ -78,8 +89,23 @@ class ClasspathScannerTest {
             zip.write(ByteArrayOutputStream().also(::writeJar).toByteArray())
             zip.closeEntry()
         }
+    }
 
-        expectThat(scan(aar)).containsExactlyInAnyOrder("A", "A.Inner", "B")
+    @Test
+    fun `parsing failures name the offending class file`() {
+        val jar = File(dir, "lib.jar")
+        jar.outputStream().use(::writeJar)
+
+        val aar = File(dir, "lib.aar")
+        writeAar(aar)
+
+        for (file in listOf(jar, aar)) {
+            expectThrows<RuntimeException> {
+                ClasspathScanner(listOf(ClassfileSource(file, ClassfileSourceType.UNKNOWN))).scan<String> { _, _ ->
+                    throw IllegalStateException("malformed class")
+                }
+            }.message.isNotNull().startsWith("could not parse ").endsWith(".class")
+        }
     }
 
     @Test
