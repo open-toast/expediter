@@ -61,6 +61,10 @@ class InspectedTypes(
 ) {
     private val inspectedCache: ConcurrentMap<String, Type> = ConcurrentHashMap(appTypes.appTypes)
 
+    // Names of the types that are known to be missing. A missing type is typically referenced many times,
+    // and, without this, each reference would query the platform type providers again.
+    private val missingTypes: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
     private val hierarchyCache: MutableMap<String, TypeHierarchy> = hashMapOf()
 
     private fun lookup(signature: TypeSignature): Type? {
@@ -71,10 +75,24 @@ class InspectedTypes(
                 null
             }
         } else {
-            inspectedCache[signature.scalarName] ?: inspectedCache.computeIfAbsent(signature.scalarName) { _ ->
-                platformTypeProvider.lookupPlatformType(signature.scalarName)?.let(::PlatformType)
-            }
+            inspectedCache[signature.scalarName] ?: lookupPlatformType(signature.scalarName)
         }
+    }
+
+    private fun lookupPlatformType(name: String): Type? {
+        if (missingTypes.contains(name)) {
+            return null
+        }
+
+        val type = inspectedCache.computeIfAbsent(name) { _ ->
+            platformTypeProvider.lookupPlatformType(name)?.let(::PlatformType)
+        }
+
+        if (type == null) {
+            missingTypes.add(name)
+        }
+
+        return type
     }
 
     /**
