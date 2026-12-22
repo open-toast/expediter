@@ -63,6 +63,9 @@ class InspectedTypes(
 
     private val hierarchyCache: MutableMap<String, TypeHierarchy> = hashMapOf()
 
+    // names of the types whose hierarchies are currently being computed, used to detect circular hierarchies
+    private val hierarchiesInProgress: MutableSet<String> = hashSetOf()
+
     private fun lookup(signature: TypeSignature): Type? {
         return if (signature.isArray()) {
             if (signature.primitive || lookup(signature.scalarSignature()) != null) {
@@ -87,17 +90,26 @@ class InspectedTypes(
             type.descriptor.superName?.let { superTypeNames.add(it) }
             superTypeNames.addAll(type.descriptor.interfaces)
 
-            for (superName in superTypeNames) {
-                val signature = SignatureParser.parseInternalType(superName)
-                val superType = lookup(signature)
+            hierarchiesInProgress.add(type.name)
 
-                if (superType == null) {
-                    superTypes.add(OptionalType.MissingType(signature.name))
-                } else {
-                    val hierarchy = hierarchy(superType)
-                    superTypes.add(OptionalType.PresentType(superType))
-                    superTypes.addAll(hierarchy.superTypes)
+            try {
+                for (superName in superTypeNames) {
+                    val signature = SignatureParser.parseInternalType(superName)
+                    val superType = lookup(signature)
+
+                    if (superType == null) {
+                        superTypes.add(OptionalType.MissingType(signature.name))
+                    } else if (hierarchiesInProgress.contains(superType.name)) {
+                        // the supertype is (indirectly) a subtype of this type; do not recurse into it
+                        superTypes.add(OptionalType.CircularType(superType.name))
+                    } else {
+                        val hierarchy = hierarchy(superType)
+                        superTypes.add(OptionalType.PresentType(superType))
+                        superTypes.addAll(hierarchy.superTypes)
+                    }
                 }
+            } finally {
+                hierarchiesInProgress.remove(type.name)
             }
 
             return TypeHierarchy(type, superTypes).also {

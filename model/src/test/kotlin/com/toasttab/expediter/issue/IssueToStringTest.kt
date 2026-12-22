@@ -53,6 +53,13 @@ class IssueToStringTest {
     }
 
     @Test
+    fun `CircularApplicationSuperType toString`() {
+        expectThat(
+            Issue.CircularApplicationSuperType("com/example/Caller", setOf("com/example/Super")).toString()
+        ).isEqualTo("com/example/Caller has a circular type hierarchy via type com/example/Super")
+    }
+
+    @Test
     fun `FinalApplicationSuperType toString with single final type`() {
         expectThat(
             Issue.FinalApplicationSuperType("com/example/Caller", setOf("com/example/Final")).toString()

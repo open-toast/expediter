@@ -22,8 +22,9 @@ class TypeHierarchy(
     // hierarchies are resolved for every member access, so the result is computed once
     private val resolved: ResolvedTypeHierarchy by lazy {
         val missing = missingSuperTypes()
-        if (missing.isNotEmpty()) {
-            ResolvedTypeHierarchy.IncompleteTypeHierarchy(type, missing.toSet())
+        val circular = circularSuperTypes()
+        if (missing.isNotEmpty() || circular.isNotEmpty()) {
+            ResolvedTypeHierarchy.IncompleteTypeHierarchy(type, missing.toSet(), circular.toSet())
         } else {
             ResolvedTypeHierarchy.CompleteTypeHierarchy(
                 type,
@@ -35,6 +36,8 @@ class TypeHierarchy(
     fun resolve(): ResolvedTypeHierarchy = resolved
 
     fun missingSuperTypes() = superTypes.filterIsInstance<OptionalType.MissingType>()
+
+    fun circularSuperTypes() = superTypes.filterIsInstance<OptionalType.CircularType>()
 
     fun presentSuperTypes() = superTypes.filterIsInstance<OptionalType.PresentType>().map { it.type }
 }
@@ -51,6 +54,12 @@ sealed class OptionalType {
     }
 
     class MissingType(override val name: String) : OptionalType()
+
+    /**
+     * A supertype that is its own (indirect) supertype, e.g. when `A extends B` and `B extends A`
+     * come from mismatched versions of a library. Such types cannot be loaded at runtime.
+     */
+    class CircularType(override val name: String) : OptionalType()
 
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
@@ -73,7 +82,11 @@ sealed interface ResolvedTypeHierarchy : OptionalResolvedTypeHierarchy, Identifi
 
     override val name get() = type.name
 
-    class IncompleteTypeHierarchy(override val type: Type, val missingType: Set<OptionalType.MissingType>) : ResolvedTypeHierarchy
+    class IncompleteTypeHierarchy(
+        override val type: Type,
+        val missingType: Set<OptionalType.MissingType>,
+        val circularType: Set<OptionalType.CircularType> = emptySet()
+    ) : ResolvedTypeHierarchy
     class CompleteTypeHierarchy(override val type: Type, val superTypes: Iterable<Type>) : ResolvedTypeHierarchy {
         val allTypes: Sequence<Type> get() = sequenceOf(type) + superTypes
     }

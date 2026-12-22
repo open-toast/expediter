@@ -91,12 +91,23 @@ class Expediter(
             is ResolvedTypeHierarchy.IncompleteTypeHierarchy -> {
                 hierarchy.missingType.mapTo(missingApplicationSupertypes) { it.name }
 
-                issues.add(
-                    Issue.MissingApplicationSuperType(
-                        appType.name,
-                        missingApplicationSupertypes
+                if (missingApplicationSupertypes.isNotEmpty()) {
+                    issues.add(
+                        Issue.MissingApplicationSuperType(
+                            appType.name,
+                            missingApplicationSupertypes
+                        )
                     )
-                )
+                }
+
+                if (hierarchy.circularType.isNotEmpty()) {
+                    issues.add(
+                        Issue.CircularApplicationSuperType(
+                            appType.name,
+                            hierarchy.circularType.map { it.name }.toSet()
+                        )
+                    )
+                }
             }
 
             is ResolvedTypeHierarchy.CompleteTypeHierarchy -> {
@@ -120,7 +131,7 @@ class Expediter(
 
             if (chain is OptionalResolvedTypeHierarchy.NoType) {
                 missingTypes.add(refType)
-            } else if (chain is ResolvedTypeHierarchy.IncompleteTypeHierarchy && chain.type is PlatformType) {
+            } else if (chain is ResolvedTypeHierarchy.IncompleteTypeHierarchy && chain.type is PlatformType && chain.missingType.isNotEmpty()) {
                 issues.add(Issue.MissingSuperType(appType.name, refType, chain.missingType.map { it.name }.toSet()))
             }
         }
@@ -165,7 +176,7 @@ class Expediter(
             is OptionalResolvedTypeHierarchy.NoType -> Issue.MissingType(type.name, access.targetType)
 
             is ResolvedTypeHierarchy.IncompleteTypeHierarchy -> {
-                if (chain.type is PlatformType) {
+                if (chain.type is PlatformType && chain.missingType.isNotEmpty()) {
                     Issue.MissingSuperType(
                         type.name,
                         access.targetType,

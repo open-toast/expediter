@@ -55,6 +55,14 @@ sealed interface Issue {
     }
 
     @Serializable
+    @SerialName("application-supertype-circular")
+    data class CircularApplicationSuperType(override val caller: String, val circular: Set<String>) : Issue {
+        override fun toString() = "$caller has a circular type hierarchy via ${circular.readable}"
+
+        override val target = null
+    }
+
+    @Serializable
     @SerialName("supertype-missing")
     data class MissingSuperType(override val caller: String, override val target: String, val missing: Set<String>) : Issue {
         override fun toString() = "$caller refers to type $target with missing super${missing.readable}"
