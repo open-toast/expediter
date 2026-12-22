@@ -152,6 +152,24 @@ class IgnoreTest {
     }
 
     @Test
+    fun `target starts with a prefix that has a longer overlapping prefix`() {
+        val ignore = Ignore.TargetStartsWith("com/a", "com/a/b/zzz")
+
+        expectThat(ignore.ignore(Issue.MissingType("x/Caller", "com/a/c/Foo"))).isTrue()
+        expectThat(ignore.ignore(Issue.MissingType("x/Caller", "com/a/a/Foo"))).isTrue()
+        expectThat(ignore.ignore(Issue.MissingType("x/Caller", "com/a/b/zzz/Foo"))).isTrue()
+        expectThat(ignore.ignore(Issue.MissingType("x/Caller", "com/b/Foo"))).isFalse()
+    }
+
+    @Test
+    fun `caller starts with a duplicated prefix`() {
+        val ignore = Ignore.CallerStartsWith("com/a", "com/a", "com/ab")
+
+        expectThat(ignore.ignore(Issue.MissingType("com/ac/Caller", "x/Foo"))).isTrue()
+        expectThat(ignore.ignore(Issue.MissingType("com/b/Caller", "x/Foo"))).isFalse()
+    }
+
+    @Test
     fun `caller starts with null`() {
         expectThat(
             Ignore.CallerStartsWith("com/Foo").ignore(
