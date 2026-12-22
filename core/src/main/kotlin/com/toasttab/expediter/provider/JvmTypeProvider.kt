@@ -56,7 +56,19 @@ class JvmTypeProvider private constructor(
             return if (ctSym.getJarEntry("$jvmVersion/system-modules") != null) {
                 PlatformClassloaderTypeProvider
             } else {
-                JvmTypeProvider(ctSym, nameToPath(ctSym, jvmVersion))
+                val paths = nameToPath(ctSym, jvmVersion)
+
+                if (paths.isEmpty()) {
+                    ctSym.close()
+
+                    // without this check, every platform type would be silently reported as missing
+                    throw IllegalArgumentException(
+                        "Platform APIs for Java $jvmTarget are not available on the current JVM (${System.getProperty("java.version")}). " +
+                            "Run on a JVM that supports `--release $jvmTarget`."
+                    )
+                }
+
+                JvmTypeProvider(ctSym, paths)
             }
         }
         private fun findCtSymFile() = JarFile(Paths.get(System.getProperty("java.home"), "lib", "ct.sym").pathString)
