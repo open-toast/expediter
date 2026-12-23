@@ -19,6 +19,8 @@ import com.toasttab.expediter.provider.JvmTypeProvider
 import org.junit.jupiter.api.Test
 import protokt.v1.toasttab.expediter.v1.SymbolicReference
 import strikt.api.expectThat
+import strikt.api.expectThrows
+import strikt.assertions.contains
 import strikt.assertions.isNotNull
 import strikt.assertions.isNull
 
@@ -106,6 +108,15 @@ class JvmTypeProviderTest {
         val type = JvmTypeProvider.forTarget(10).lookupPlatformType("java/net/http/HttpClient")
 
         expectThat(type).isNull()
+    }
+
+    @Test
+    fun `fails for a version newer than the current JVM`() {
+        val unsupported = Runtime.version().feature() + 1
+
+        expectThrows<IllegalArgumentException> {
+            JvmTypeProvider.forTarget(unsupported)
+        }.get { message }.isNotNull().contains("Java $unsupported")
     }
 
     @Test
