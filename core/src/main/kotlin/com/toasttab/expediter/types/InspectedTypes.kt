@@ -63,9 +63,6 @@ class InspectedTypes(
 
     private val hierarchyCache: MutableMap<String, TypeHierarchy> = hashMapOf()
 
-    // names of the types whose hierarchies are currently being computed, used to detect circular hierarchies
-    private val hierarchiesInProgress: MutableSet<String> = hashSetOf()
-
     private fun lookup(signature: TypeSignature): Type? {
         return if (signature.isArray()) {
             if (signature.primitive || lookup(signature.scalarSignature()) != null) {
@@ -80,7 +77,11 @@ class InspectedTypes(
         }
     }
 
-    private fun hierarchy(type: Type): TypeHierarchy {
+    /**
+     * @param descendants names of the types whose hierarchies are being computed further up the call stack,
+     * i.e. the subtypes through which [type] was reached; used to detect circular hierarchies
+     */
+    private fun hierarchy(type: Type, descendants: Set<String> = emptySet()): TypeHierarchy {
         val cached = hierarchyCache[type.name]
 
         if (cached == null) {
@@ -90,26 +91,22 @@ class InspectedTypes(
             type.descriptor.superName?.let { superTypeNames.add(it) }
             superTypeNames.addAll(type.descriptor.interfaces)
 
-            hierarchiesInProgress.add(type.name)
+            val visited = descendants + type.name
 
-            try {
-                for (superName in superTypeNames) {
-                    val signature = SignatureParser.parseInternalType(superName)
-                    val superType = lookup(signature)
+            for (superName in superTypeNames) {
+                val signature = SignatureParser.parseInternalType(superName)
+                val superType = lookup(signature)
 
-                    if (superType == null) {
-                        superTypes.add(OptionalType.MissingType(signature.name))
-                    } else if (hierarchiesInProgress.contains(superType.name)) {
-                        // the supertype is (indirectly) a subtype of this type; do not recurse into it
-                        superTypes.add(OptionalType.CircularType(superType.name))
-                    } else {
-                        val hierarchy = hierarchy(superType)
-                        superTypes.add(OptionalType.PresentType(superType))
-                        superTypes.addAll(hierarchy.superTypes)
-                    }
+                if (superType == null) {
+                    superTypes.add(OptionalType.MissingType(signature.name))
+                } else if (superType.name in visited) {
+                    // the supertype is (indirectly) a subtype of this type; do not recurse into it
+                    superTypes.add(OptionalType.CircularType(superType.name))
+                } else {
+                    val hierarchy = hierarchy(superType, visited)
+                    superTypes.add(OptionalType.PresentType(superType))
+                    superTypes.addAll(hierarchy.superTypes)
                 }
-            } finally {
-                hierarchiesInProgress.remove(type.name)
             }
 
             return TypeHierarchy(type, superTypes).also {
