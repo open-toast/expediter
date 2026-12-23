@@ -19,8 +19,8 @@ import com.toasttab.expediter.types.ClassfileSource
 import java.io.InputStream
 import java.lang.Exception
 import java.lang.RuntimeException
-import java.util.jar.JarInputStream
 import java.util.zip.ZipFile
+import java.util.zip.ZipInputStream
 
 class ClasspathScanner(
     private val elements: Iterable<ClassfileSource>
@@ -32,26 +32,41 @@ class ClasspathScanner(
         !name.endsWith("package-info.class") &&
         !name.endsWith("module-info.class")
 
-    private fun <T> scanJarStream(stream: JarInputStream, source: ClassfileSource, parse: (stream: InputStream, source: ClassfileSource) -> T) = generateSequence { stream.nextJarEntry }
-        .filter { isClassFile(it.name) }
-        .map {
-            try { parse(stream, source) } catch (e: Exception) {
-                throw RuntimeException("could not parse ${it.name}", e)
-            }
+    private fun <T> parseEntry(name: String, stream: InputStream, source: ClassfileSource, parse: (stream: InputStream, source: ClassfileSource) -> T) =
+        try {
+            parse(stream, source)
+        } catch (e: Exception) {
+            throw RuntimeException("could not parse $name", e)
         }
+
+    private fun <T> scanZipStream(stream: ZipInputStream, source: ClassfileSource, parse: (stream: InputStream, source: ClassfileSource) -> T) = generateSequence { stream.nextEntry }
+        .filter { isClassFile(it.name) }
+        .map { parseEntry(it.name, stream, source, parse) }
         .toList()
 
-    fun <T> scanJar(source: ClassfileSource, parse: (stream: InputStream, source: ClassfileSource) -> T): List<T> = source.file.inputStream().use {
-        scanJarStream(JarInputStream(it), source, parse)
-    }
+    /**
+     * Jars are read via the central directory, which, unlike reading them as a stream, does not inflate
+     * the entries that are skipped, does not verify the signatures of signed jars, and supports archives
+     * that cannot be read sequentially.
+     */
+    fun <T> scanJar(source: ClassfileSource, parse: (stream: InputStream, source: ClassfileSource) -> T): List<T> =
+        ZipFile(source.file).use { jar ->
+            jar.entries().asSequence()
+                .filter { !it.isDirectory && isClassFile(it.name) }
+                .map { entry ->
+                    jar.getInputStream(entry).use { parseEntry(entry.name, it, source, parse) }
+                }
+                .toList()
+        }
 
     fun <T> scanAar(source: ClassfileSource, parse: (stream: InputStream, source: ClassfileSource) -> T): List<T> =
         ZipFile(source.file).use { aar ->
             when (val classesEntry = aar.getEntry("classes.jar")) {
                 null -> emptyList()
                 else -> {
-                    JarInputStream(aar.getInputStream(classesEntry)).use {
-                        scanJarStream(it, source, parse)
+                    // the nested jar can only be read as a stream
+                    ZipInputStream(aar.getInputStream(classesEntry).buffered()).use {
+                        scanZipStream(it, source, parse)
                     }
                 }
             }
