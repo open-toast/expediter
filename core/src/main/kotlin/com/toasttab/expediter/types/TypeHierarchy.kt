@@ -19,9 +19,10 @@ class TypeHierarchy(
     val type: Type,
     val superTypes: Set<OptionalType>
 ) {
-    fun resolve(): ResolvedTypeHierarchy {
+    // hierarchies are resolved for every member access, so the result is computed once
+    private val resolved: ResolvedTypeHierarchy by lazy {
         val missing = missingSuperTypes()
-        return if (missing.isNotEmpty()) {
+        if (missing.isNotEmpty()) {
             ResolvedTypeHierarchy.IncompleteTypeHierarchy(type, missing.toSet())
         } else {
             ResolvedTypeHierarchy.CompleteTypeHierarchy(
@@ -30,6 +31,8 @@ class TypeHierarchy(
             )
         }
     }
+
+    fun resolve(): ResolvedTypeHierarchy = resolved
 
     fun missingSuperTypes() = superTypes.filterIsInstance<OptionalType.MissingType>()
 
