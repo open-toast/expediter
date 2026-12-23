@@ -16,19 +16,39 @@
 package com.toasttab.expediter.gradle.service
 
 import com.toasttab.expediter.provider.ClasspathApplicationTypesProvider
+import com.toasttab.expediter.types.ApplicationType
 import com.toasttab.expediter.types.ApplicationTypeContainer
 import com.toasttab.expediter.types.ClassfileSource
 import org.gradle.api.services.BuildService
 import org.gradle.api.services.BuildServiceParameters
 import java.util.concurrent.ConcurrentHashMap
 
-private typealias CacheKey = List<String>
-private fun Iterable<ClassfileSource>.key() = map { it.file.path }.toList()
+/**
+ * An ordered list of class file sources. The order matters, because the first occurrence of a duplicated type wins.
+ */
+@JvmInline
+private value class Classpath(val sources: List<ClassfileSource>)
 
+/**
+ * Caches parsed application types for the duration of a build.
+ *
+ * Types are cached per source, i.e. per jar or class directory, so that a source that is shared by multiple
+ * tasks, like a common library on the runtime classpaths of many subprojects, is only parsed once per build,
+ * even if the classpaths are otherwise different. The source type is part of the key, because it is recorded
+ * in the parsed types and determines whether they are roots.
+ *
+ * On top of that, whole containers are cached per list of sources, which lets multiple checks
+ * over the same application classes, e.g. against different platforms, share the same container.
+ */
 abstract class ApplicationTypeCache : BuildService<BuildServiceParameters.None> {
-    private val cache = ConcurrentHashMap<CacheKey, ApplicationTypeContainer>()
+    private val types = ConcurrentHashMap<ClassfileSource, List<ApplicationType>>()
+    private val containers = ConcurrentHashMap<Classpath, ApplicationTypeContainer>()
 
-    fun resolve(files: Iterable<ClassfileSource>) = cache.computeIfAbsent(files.key()) {
-        ApplicationTypeContainer.create(ClasspathApplicationTypesProvider(files).types())
+    fun resolve(files: Iterable<ClassfileSource>): ApplicationTypeContainer = containers.computeIfAbsent(Classpath(files.toList())) { classpath ->
+        ApplicationTypeContainer.create(classpath.sources.flatMap(::types))
+    }
+
+    private fun types(source: ClassfileSource) = types.computeIfAbsent(source) {
+        ClasspathApplicationTypesProvider(listOf(it)).types()
     }
 }
