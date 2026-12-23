@@ -24,6 +24,12 @@ import org.gradle.api.services.BuildServiceParameters
 import java.util.concurrent.ConcurrentHashMap
 
 /**
+ * An ordered list of class file sources. The order matters, because the first occurrence of a duplicated type wins.
+ */
+@JvmInline
+private value class Classpath(val sources: List<ClassfileSource>)
+
+/**
  * Caches parsed application types for the duration of a build.
  *
  * Types are cached per source, i.e. per jar or class directory, so that a source that is shared by multiple
@@ -36,10 +42,10 @@ import java.util.concurrent.ConcurrentHashMap
  */
 abstract class ApplicationTypeCache : BuildService<BuildServiceParameters.None> {
     private val types = ConcurrentHashMap<ClassfileSource, List<ApplicationType>>()
-    private val containers = ConcurrentHashMap<List<ClassfileSource>, ApplicationTypeContainer>()
+    private val containers = ConcurrentHashMap<Classpath, ApplicationTypeContainer>()
 
-    fun resolve(files: Iterable<ClassfileSource>): ApplicationTypeContainer = containers.computeIfAbsent(files.toList()) { sources ->
-        ApplicationTypeContainer.create(sources.flatMap(::types))
+    fun resolve(files: Iterable<ClassfileSource>): ApplicationTypeContainer = containers.computeIfAbsent(Classpath(files.toList())) { classpath ->
+        ApplicationTypeContainer.create(classpath.sources.flatMap(::types))
     }
 
     private fun types(source: ClassfileSource) = types.computeIfAbsent(source) {
