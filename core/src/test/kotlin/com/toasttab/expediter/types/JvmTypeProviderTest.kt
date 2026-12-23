@@ -120,6 +120,19 @@ class JvmTypeProviderTest {
     }
 
     @Test
+    fun `provider can be closed`() {
+        val provider = JvmTypeProvider.forTarget(8)
+
+        expectThat(provider.lookupPlatformType("java/lang/Object")).isNotNull()
+
+        provider.close()
+
+        expectThrows<IllegalStateException> {
+            provider.lookupPlatformType("java/lang/Object")
+        }
+    }
+
+    @Test
     fun `java 11 has HttpClient`() {
         val type = JvmTypeProvider.forTarget(11).lookupPlatformType("java/net/http/HttpClient")
 
