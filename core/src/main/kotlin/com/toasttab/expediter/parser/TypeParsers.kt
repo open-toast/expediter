@@ -22,7 +22,9 @@ import com.toasttab.expediter.types.MemberAccess
 import com.toasttab.expediter.types.MemberSymbolicReference
 import com.toasttab.expediter.types.MethodAccessType
 import org.objectweb.asm.ClassReader
+import org.objectweb.asm.ClassReader.SKIP_CODE
 import org.objectweb.asm.ClassReader.SKIP_DEBUG
+import org.objectweb.asm.ClassReader.SKIP_FRAMES
 import org.objectweb.asm.ClassVisitor
 import org.objectweb.asm.FieldVisitor
 import org.objectweb.asm.Handle
@@ -36,12 +38,14 @@ import protokt.v1.toasttab.expediter.v1.TypeDescriptor
 import java.io.InputStream
 
 object TypeParsers {
+    // debug information and stack map frames are never inspected, so there is no need to decode them
     fun applicationType(stream: InputStream, source: ClassfileSource) = ApplicationTypeParser(source).apply {
-        ClassReader(stream).accept(this, SKIP_DEBUG)
+        ClassReader(stream).accept(this, SKIP_DEBUG or SKIP_FRAMES)
     }.get()
 
+    // type descriptors only describe declarations, so method bodies can be skipped altogether
     fun typeDescriptor(stream: InputStream) = TypeDescriptorParser().apply {
-        ClassReader(stream).accept(this, SKIP_DEBUG)
+        ClassReader(stream).accept(this, SKIP_CODE or SKIP_DEBUG or SKIP_FRAMES)
     }.get()
 }
 
