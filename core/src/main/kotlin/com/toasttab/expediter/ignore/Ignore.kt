@@ -87,7 +87,29 @@ interface Ignore : Serializable {
 
 @JvmInline
 private value class SortedStringList private constructor(val value: List<String>) {
-    constructor(vararg value: String) : this(value.sorted())
+    constructor(vararg value: String) : this(withoutRedundantPrefixes(value.sorted()))
+
+    private companion object {
+        /**
+         * Drops every prefix that is already covered by a shorter one. In a sorted list, a prefix
+         * is immediately followed by all the strings that start with it, so comparing against the last
+         * retained element is sufficient.
+         *
+         * The lookup in [startsWithAny] only inspects the closest preceding element, which is only
+         * correct if no element of the list is a prefix of another one.
+         */
+        fun withoutRedundantPrefixes(sorted: List<String>): List<String> {
+            val result = ArrayList<String>(sorted.size)
+
+            for (prefix in sorted) {
+                if (result.isEmpty() || !prefix.startsWith(result.last())) {
+                    result.add(prefix)
+                }
+            }
+
+            return result
+        }
+    }
 }
 
 private fun String.startsWithAny(sortedPrefixList: SortedStringList): Boolean {
