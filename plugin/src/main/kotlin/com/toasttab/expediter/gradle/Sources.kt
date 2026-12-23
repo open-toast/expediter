@@ -33,11 +33,10 @@ import org.gradle.api.provider.Provider
 import org.gradle.internal.DisplayName
 import org.gradle.internal.component.external.model.ImmutableCapabilities
 import org.gradle.internal.component.model.VariantIdentifier
-import java.io.File
 
-fun File.source() = ClassfileSource(this, ClassfileSourceType.UNKNOWN)
-
-fun ConfigurableFileCollection.sources() = map { it.source() }
+// Files that are explicitly listed as application classes are treated like the classes of the project itself,
+// i.e. they are roots. Otherwise, a check that only consists of such files would have no roots and inspect nothing.
+fun ConfigurableFileCollection.sources() = map { ClassfileSource(it, ClassfileSourceType.PROJECT) }
 
 fun ResolvableArtifact.source() = when (id.componentIdentifier) {
     is ModuleComponentIdentifier -> ClassfileSource(file, ClassfileSourceType.EXTERNAL_DEPENDENCY)
