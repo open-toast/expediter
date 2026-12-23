@@ -41,6 +41,8 @@ class SignatureParser private constructor(private val signature: String) {
                 signature.substring(idx, ++idx)
             }
         } else {
+            // a non-array internal name always denotes a class or an interface
+            primitive = false
             signature.substring(idx)
         }
 

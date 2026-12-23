@@ -226,6 +226,11 @@ class ExpediterIntegrationTest {
             ),
 
             Issue.MissingType(
+                "com/toasttab/expediter/test/caller/MissingTypeCaller",
+                "com/toasttab/expediter/test/RemovedCastTarget"
+            ),
+
+            Issue.MissingType(
                 "com/toasttab/expediter/test/MethodAccessChange",
                 "com/toasttab/expediter/test/RemovedParamType"
             ),

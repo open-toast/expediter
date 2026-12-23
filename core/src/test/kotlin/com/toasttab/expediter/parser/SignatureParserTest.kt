@@ -104,6 +104,20 @@ class SignatureParserTest {
     }
 
     @Test
+    fun `scalar internal type is not primitive`() {
+        val type = SignatureParser.parseInternalType("java/lang/Object")
+
+        expectThat(type.primitive).isEqualTo(false)
+        expectThat(type.referencedTypes()).isEqualTo(setOf("java/lang/Object"))
+    }
+
+    @Test
+    fun `internal array type references its element type`() {
+        expectThat(SignatureParser.parseInternalType("[[Ljava/lang/Object;").referencedTypes()).isEqualTo(setOf("java/lang/Object"))
+        expectThat(SignatureParser.parseInternalType("[I").referencedTypes()).isEqualTo(emptySet())
+    }
+
+    @Test
     fun `MethodSignature toDescriptor`() {
         val method = MethodSignature(
             returnType = TypeSignature("V", 0, true),
