@@ -73,13 +73,8 @@ abstract class ExpediterExtension(
         }
 
         for (sourceSetName in spec.sourceSets) {
-            val sourceSet = project.sourceSet(sourceSetName)
-
-            for (dir in sourceSet.output.classesDirs.files) {
-                projectOutputDirs.add(project.layout.projectDirectory.dir(dir.path))
-            }
-
-            dependsOn(sourceSet.classesTaskName)
+            // the file collection carries the dependencies on the tasks that produce the classes
+            sourceSetOutputs.from(project.sourceSet(sourceSetName).output.classesDirs)
         }
     }
 

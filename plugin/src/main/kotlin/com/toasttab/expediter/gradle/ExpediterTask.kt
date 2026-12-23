@@ -30,6 +30,7 @@ import com.toasttab.expediter.provider.PlatformTypeProviderChain
 import com.toasttab.expediter.scanner.ClasspathScanner
 import com.toasttab.expediter.sniffer.AnimalSnifferParser
 import com.toasttab.expediter.types.ClassfileSource
+import com.toasttab.expediter.types.ClassfileSourceType
 import org.gradle.api.DefaultTask
 import org.gradle.api.GradleException
 import org.gradle.api.artifacts.ArtifactCollection
@@ -68,6 +69,13 @@ abstract class ExpediterTask @Inject constructor(objects: ObjectFactory) : Defau
     @get:InputFiles
     @get:PathSensitive(PathSensitivity.ABSOLUTE)
     abstract override val projectOutputDirs: ListProperty<Directory>
+
+    /**
+     * Class directories of the source sets of this project that are part of the application.
+     */
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.ABSOLUTE)
+    abstract val sourceSetOutputs: ConfigurableFileCollection
 
     @get:Internal
     abstract val cache: Property<ApplicationTypeCache>
@@ -168,7 +176,8 @@ abstract class ExpediterTask @Inject constructor(objects: ObjectFactory) : Defau
             }
         }.toSet()
 
-        val typeSources = applicationSourcesList + files.sources() + projectOutputDirs.sources() + projectOutputFiles.sources()
+        val typeSources = applicationSourcesList + files.sources() + projectOutputDirs.sources() + projectOutputFiles.sources() +
+            sourceSetOutputs.map { ClassfileSource(it, ClassfileSourceType.PROJECT) }
 
         logger.info("type sources = {}", typeSources)
 
