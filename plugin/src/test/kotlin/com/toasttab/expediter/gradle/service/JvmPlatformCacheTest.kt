@@ -44,12 +44,12 @@ class JvmPlatformCacheTest {
     }
 
     @Test
-    fun `platform of the current jvm holds no resources to close`() {
-        // when the target matches the current JVM, its platform is read via the JVM itself and not from ct.sym
+    fun `platform of the current jvm is shared and closed like any other`() {
         val current = cache.jvmPlatform(Runtime.version().feature())
 
-        cache.close()
-
         expectThat(cache.jvmPlatform(Runtime.version().feature())).isSameInstanceAs(current)
+        expectThat(current.lookupPlatformType("java/lang/Object")).isNotNull()
+
+        cache.close()
     }
 }

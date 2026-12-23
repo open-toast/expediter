@@ -22,9 +22,13 @@ import java.nio.file.Paths
 import java.util.jar.JarFile
 import kotlin.io.path.pathString
 
+/**
+ * Provides the platform APIs of a specific Java version. The provider holds on to the `ct.sym` archive
+ * of the current JDK and must be closed when it is no longer needed.
+ */
 class JvmTypeProvider private constructor(
     private val ctSym: JarFile,
-    private val paths: Map<String, String>
+    private val delegate: PlatformTypeProvider
 ) : PlatformTypeProvider, Closeable {
     /**
      * Closes the underlying `ct.sym` archive. The provider cannot be used afterwards.
@@ -33,14 +37,21 @@ class JvmTypeProvider private constructor(
         ctSym.close()
     }
 
-    override fun lookupPlatformType(name: String): TypeDescriptor? {
-        return paths[name]?.let { path ->
-            val entry = ctSym.getJarEntry(path)
+    override fun lookupPlatformType(name: String) = delegate.lookupPlatformType(name)
 
-            // files in the ct.sym archive are just stripped down class files,
-            // so we can parse them directly
-            ctSym.getInputStream(entry).use {
-                TypeParsers.typeDescriptor(it)
+    private class CtSymTypeProvider(
+        private val ctSym: JarFile,
+        private val paths: Map<String, String>
+    ) : PlatformTypeProvider {
+        override fun lookupPlatformType(name: String): TypeDescriptor? {
+            return paths[name]?.let { path ->
+                val entry = ctSym.getJarEntry(path)
+
+                // files in the ct.sym archive are just stripped down class files,
+                // so we can parse them directly
+                ctSym.getInputStream(entry).use {
+                    TypeParsers.typeDescriptor(it)
+                }
             }
         }
     }
@@ -51,7 +62,7 @@ class JvmTypeProvider private constructor(
          * If the target matches the version of the current JVM, use the platform classloader.
          * Else, load the types from `$JAVA_HOME/lib/ct.sym`, like `javac --release` does.
          */
-        fun forTarget(jvmTarget: Int): PlatformTypeProvider {
+        fun forTarget(jvmTarget: Int): JvmTypeProvider {
             val ctSym = findCtSymFile()
             // files are prefixed with the version, 9=9, 10=A, 11=B, etc.
             val jvmVersion = if (jvmTarget < 10) {
@@ -62,7 +73,7 @@ class JvmTypeProvider private constructor(
 
             // having e.g. B/system-modules indicates that we're running on Java 11
             return if (ctSym.getJarEntry("$jvmVersion/system-modules") != null) {
-                PlatformClassloaderTypeProvider
+                JvmTypeProvider(ctSym, PlatformClassloaderTypeProvider)
             } else {
                 val paths = nameToPath(ctSym, jvmVersion)
 
@@ -76,7 +87,7 @@ class JvmTypeProvider private constructor(
                     )
                 }
 
-                JvmTypeProvider(ctSym, paths)
+                JvmTypeProvider(ctSym, CtSymTypeProvider(ctSym, paths))
             }
         }
         private fun findCtSymFile() = JarFile(Paths.get(System.getProperty("java.home"), "lib", "ct.sym").pathString)

@@ -23,7 +23,6 @@ import com.toasttab.expediter.types.ApplicationTypeContainer
 import com.toasttab.expediter.types.ClassfileSource
 import org.gradle.api.services.BuildService
 import org.gradle.api.services.BuildServiceParameters
-import java.io.Closeable
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -46,7 +45,7 @@ private value class Classpath(val sources: List<ClassfileSource>)
 abstract class ApplicationTypeCache : BuildService<BuildServiceParameters.None>, AutoCloseable {
     private val types = ConcurrentHashMap<ClassfileSource, List<ApplicationType>>()
     private val containers = ConcurrentHashMap<Classpath, ApplicationTypeContainer>()
-    private val jvmPlatforms = ConcurrentHashMap<Int, PlatformTypeProvider>()
+    private val jvmPlatforms = ConcurrentHashMap<Int, JvmTypeProvider>()
 
     /**
      * Returns the platform APIs of the given Java version. Creating the provider involves indexing
@@ -59,7 +58,7 @@ abstract class ApplicationTypeCache : BuildService<BuildServiceParameters.None>,
 
     override fun close() {
         for (provider in jvmPlatforms.values) {
-            (provider as? Closeable)?.close()
+            provider.close()
         }
     }
 
