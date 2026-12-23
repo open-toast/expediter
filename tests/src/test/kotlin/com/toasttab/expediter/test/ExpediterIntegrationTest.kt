@@ -56,6 +56,26 @@ class ExpediterIntegrationTest {
             ),
 
             Issue.MissingMember(
+                "com/toasttab/expediter/test/caller/MethodReferenceCaller",
+                MemberAccess.MethodAccess(
+                    "com/toasttab/expediter/test/MethodAccessChange",
+                    null,
+                    MemberSymbolicReference("voidToNonVoidReturnType", "(Ljava/lang/String;)V"),
+                    MethodAccessType.VIRTUAL
+                )
+            ),
+
+            Issue.AccessInstanceMemberStatically(
+                "com/toasttab/expediter/test/caller/MethodReferenceCaller",
+                MemberAccess.MethodAccess(
+                    "com/toasttab/expediter/test/MethodAccessChange",
+                    "com/toasttab/expediter/test/MethodAccessChange",
+                    MemberSymbolicReference("staticToInstance", "()V"),
+                    MethodAccessType.STATIC
+                )
+            ),
+
+            Issue.MissingMember(
                 "com/toasttab/expediter/test/caller/InheritanceCaller",
                 MemberAccess.MethodAccess(
                     "com/toasttab/expediter/test/FinalizedSuperclass",
