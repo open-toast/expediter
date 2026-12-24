@@ -87,10 +87,11 @@ class InspectedTypes(
     }
 
     /**
-     * @param descendants names of the types whose hierarchies are being computed further up the call stack,
-     * i.e. the subtypes through which [type] was reached; used to detect circular hierarchies
+     * @param descendants the types whose hierarchies are being computed further up the call stack,
+     * i.e. the subtypes through which [type] was reached; used to detect circular hierarchies. These are types
+     * and not names, because an application type and the platform type that shadows it share the same name.
      */
-    private fun hierarchy(type: Type, descendants: Set<String> = emptySet()): TypeHierarchy {
+    private fun hierarchy(type: Type, descendants: Set<Type> = emptySet()): TypeHierarchy {
         val cached = hierarchyCache[type]
 
         if (cached == null) {
@@ -100,7 +101,7 @@ class InspectedTypes(
             type.descriptor.superName?.let { superTypeNames.add(it) }
             superTypeNames.addAll(type.descriptor.interfaces)
 
-            val visited = descendants + type.name
+            val visited = descendants + type
 
             for (superName in superTypeNames) {
                 val signature = SignatureParser.parseInternalType(superName)
@@ -108,7 +109,7 @@ class InspectedTypes(
 
                 if (superType == null) {
                     superTypes.add(OptionalType.MissingType(signature.name))
-                } else if (superType.name in visited) {
+                } else if (superType in visited) {
                     // the supertype is (indirectly) a subtype of this type; do not recurse into it
                     superTypes.add(OptionalType.CircularType(superType.name))
                 } else {

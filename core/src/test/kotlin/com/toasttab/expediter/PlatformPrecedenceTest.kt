@@ -114,4 +114,16 @@ class PlatformPrecedenceTest {
             Issue.MissingApplicationSuperType("org/json/JSONObject", setOf("org/json/MissingBase"))
         )
     }
+
+    @Test
+    fun `shadowed application type that indirectly extends the platform type of the same name is not circular`() {
+        val issues = findIssues(
+            listOf(descriptor("org/json/JSONObject", "java/lang/Object", "old")),
+            appType(descriptor("org/json/JSONObject", "lib/Base", "old")),
+            // resolves to the platform type and not to the bundled copy
+            appType(descriptor("lib/Base", "org/json/JSONObject"))
+        )
+
+        expectThat(issues).isEmpty()
+    }
 }
