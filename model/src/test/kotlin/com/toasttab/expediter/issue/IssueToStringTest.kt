@@ -68,6 +68,20 @@ class IssueToStringTest {
     }
 
     @Test
+    fun `ApplicationSuperclassIsInterface toString`() {
+        expectThat(
+            Issue.ApplicationSuperclassIsInterface("com/example/Caller", "com/example/Super").toString()
+        ).isEqualTo("com/example/Caller extends interface com/example/Super as a class")
+    }
+
+    @Test
+    fun `ApplicationSuperInterfaceIsClass toString`() {
+        expectThat(
+            Issue.ApplicationSuperInterfaceIsClass("com/example/Caller", "com/example/Super").toString()
+        ).isEqualTo("com/example/Caller implements class com/example/Super as an interface")
+    }
+
+    @Test
     fun `FinalApplicationSuperType toString with single final type`() {
         expectThat(
             Issue.FinalApplicationSuperType("com/example/Caller", setOf("com/example/Final")).toString()

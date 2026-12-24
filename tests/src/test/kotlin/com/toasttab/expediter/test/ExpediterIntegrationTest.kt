@@ -205,6 +205,27 @@ class ExpediterIntegrationTest {
                 )
             ),
 
+            Issue.ApplicationSuperclassIsInterface(
+                "com/toasttab/expediter/test/caller/ExtendsClassConvertedToInterface",
+                "com/toasttab/expediter/test/ClassToInterface"
+            ),
+
+            // the implicit call to the constructor of the former superclass
+            Issue.MissingMember(
+                "com/toasttab/expediter/test/caller/ExtendsClassConvertedToInterface",
+                MemberAccess.MethodAccess(
+                    "com/toasttab/expediter/test/ClassToInterface",
+                    null,
+                    MemberSymbolicReference("<init>", "()V"),
+                    MethodAccessType.SPECIAL
+                )
+            ),
+
+            Issue.ApplicationSuperInterfaceIsClass(
+                "com/toasttab/expediter/test/caller/ImplementsInterfaceConvertedToClass",
+                "com/toasttab/expediter/test/InterfaceToClass"
+            ),
+
             Issue.MissingApplicationSuperType(
                 "com/toasttab/expediter/test/ImplementsRemovedInterface",
                 setOf("com/toasttab/expediter/test/RemovedSuperInterface")
