@@ -54,8 +54,10 @@ object TypeParsers {
 private class ApplicationTypeParser(private val source: ClassfileSource) : ClassVisitor(ASM9, TypeDescriptorParser()) {
     private val refs: MutableSet<MemberAccess> = hashSetOf()
     private val referencedTypes: MutableSet<String> = hashSetOf()
+    private val interfaceMethodOwners: MutableSet<String> = hashSetOf()
+    private val classMethodOwners: MutableSet<String> = hashSetOf()
 
-    fun get() = ApplicationType((cv as TypeDescriptorParser).get(), refs, referencedTypes, source)
+    fun get() = ApplicationType((cv as TypeDescriptorParser).get(), refs, referencedTypes, source, interfaceMethodOwners, classMethodOwners)
 
     override fun visitField(
         access: Int,
@@ -107,6 +109,13 @@ private class ApplicationTypeParser(private val source: ClassfileSource) : Class
 
                 referencedTypes.addAll(SignatureParser.parseMethod(descriptor).referencedTypes())
                 referencedTypes.add(owner)
+
+                // whether the constant pool entry is an InterfaceMethodref or a Methodref
+                if (isInterface) {
+                    interfaceMethodOwners.add(owner)
+                } else {
+                    classMethodOwners.add(owner)
+                }
             }
 
             override fun visitFieldInsn(opcode: Int, owner: String, name: String, descriptor: String) {

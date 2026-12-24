@@ -210,6 +210,12 @@ class Expediter(
                         Issue.InterfaceCallToClass(type.name, resolvedAccess)
                     } else if (access.accessType == MethodAccessType.VIRTUAL && chain.type.descriptor.flavor == TypeFlavor.INTERFACE) {
                         Issue.VirtualCallToInterface(type.name, resolvedAccess)
+                    } else if (access.isStaticOrSpecialMethodAccess() && chain.type.descriptor.flavor == TypeFlavor.CLASS && type.interfaceMethodOwners.contains(access.targetType)) {
+                        // invokestatic or invokespecial via an interface method reference to what is now a class
+                        Issue.InterfaceCallToClass(type.name, resolvedAccess)
+                    } else if (access.isStaticOrSpecialMethodAccess() && chain.type.descriptor.flavor == TypeFlavor.INTERFACE && type.classMethodOwners.contains(access.targetType)) {
+                        // invokestatic or invokespecial via a class method reference to what is now an interface
+                        Issue.VirtualCallToInterface(type.name, resolvedAccess)
                     } else if (access.accessType == MethodAccessType.SPECIAL && !access.ref.isConstructor() && hierarchy is ResolvedTypeHierarchy.CompleteTypeHierarchy && !hierarchy.allTypes.contains(chain.type)) {
                         Issue.SpecialCallOutOfHierarchy(type.name, resolvedAccess)
                     } else if (!AccessCheck.allowedAccess(hierarchy, chain, member.member, member.declaringType)) {
@@ -222,6 +228,8 @@ class Expediter(
         }
     }
 }
+private fun MemberAccess.isStaticOrSpecialMethodAccess() = accessType == MethodAccessType.STATIC || accessType == MethodAccessType.SPECIAL
+
 private class MemberWithDeclaringType(
     val member: MemberDescriptor,
     val declaringType: Type

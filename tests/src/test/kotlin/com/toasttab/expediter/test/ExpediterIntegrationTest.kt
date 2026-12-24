@@ -195,6 +195,26 @@ class ExpediterIntegrationTest {
                 )
             ),
 
+            Issue.VirtualCallToInterface(
+                "com/toasttab/expediter/test/caller/TypeConversionCaller",
+                MemberAccess.MethodAccess(
+                    "com/toasttab/expediter/test/ClassToInterface",
+                    "com/toasttab/expediter/test/ClassToInterface",
+                    MemberSymbolicReference("formerlyClassStaticMethod", "()V"),
+                    MethodAccessType.STATIC
+                )
+            ),
+
+            Issue.InterfaceCallToClass(
+                "com/toasttab/expediter/test/caller/TypeConversionCaller",
+                MemberAccess.MethodAccess(
+                    "com/toasttab/expediter/test/InterfaceToClass",
+                    "com/toasttab/expediter/test/InterfaceToClass",
+                    MemberSymbolicReference("formerlyInterfaceStaticMethod", "()V"),
+                    MethodAccessType.STATIC
+                )
+            ),
+
             Issue.InterfaceCallToClass(
                 "com/toasttab/expediter/test/caller/TypeConversionCaller",
                 MemberAccess.MethodAccess(
