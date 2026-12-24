@@ -1,0 +1,17 @@
+plugins {
+    id 'java'
+    id 'com.toasttab.expediter'
+    id 'com.toasttab.testkit.coverage'
+}
+
+repositories {
+    mavenCentral()
+}
+
+expediter {
+    failOnIssues = true
+
+    application {
+        sourceSet("main")
+    }
+}

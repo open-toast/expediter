@@ -148,6 +148,18 @@ class ExpediterPluginIntegrationTest {
     }
 
     @ParameterizedWithGradleVersions
+    fun `current jvm fallback`(project: TestProject) {
+        val output = project.build("check").output
+
+        expectThat(output).contains("falling back to the platform classloader of the current JVM")
+
+        val report = IssueReport.fromJson(project.dir.resolve("build/expediter.json").readText())
+
+        // String.isBlank is available on the JVMs which run the supported versions of Gradle
+        expectThat(report.issues).isEmpty()
+    }
+
+    @ParameterizedWithGradleVersions
     fun `kotlin jvm compat`(project: TestProject) {
         project.buildAndFail("check")
 
