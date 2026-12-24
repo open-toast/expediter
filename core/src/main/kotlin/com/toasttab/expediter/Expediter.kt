@@ -18,6 +18,7 @@ package com.toasttab.expediter
 import com.toasttab.expediter.access.AccessCheck
 import com.toasttab.expediter.ignore.Ignore
 import com.toasttab.expediter.issue.Issue
+import com.toasttab.expediter.parser.SignatureParser
 import com.toasttab.expediter.provider.ApplicationTypesProvider
 import com.toasttab.expediter.provider.PlatformTypeProvider
 import com.toasttab.expediter.roots.RootSelector
@@ -173,7 +174,8 @@ class Expediter(
         chain: OptionalResolvedTypeHierarchy
     ): Issue? {
         return when (chain) {
-            is OptionalResolvedTypeHierarchy.NoType -> Issue.MissingType(type.name, access.targetType)
+            // if the target is an array, e.g. `[Lfoo/Bar;`, the missing type is its element type
+            is OptionalResolvedTypeHierarchy.NoType -> Issue.MissingType(type.name, SignatureParser.parseInternalType(access.targetType).scalarName)
 
             is ResolvedTypeHierarchy.IncompleteTypeHierarchy -> {
                 if (chain.type is PlatformType && chain.missingType.isNotEmpty()) {
