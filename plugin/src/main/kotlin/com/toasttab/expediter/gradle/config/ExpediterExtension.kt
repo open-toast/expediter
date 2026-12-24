@@ -81,17 +81,14 @@ abstract class ExpediterExtension(
     private fun ExpediterTask.configurePlatformClasses(spec: PlatformSpec) {
         jvmVersion = spec.jvmVersion
 
-        val expediterConfigurations = spec.expediterConfigurations.toMutableList()
-
         spec.androidSpec.run {
             if (sdk != null) {
-                val config = project.configurations.create("_expediter_type_descriptors_")
-                project.dependencies.add(config.name, artifact())
-                expediterConfigurations.add(config.name)
+                // a detached configuration, so that multiple checks can each resolve their own descriptors
+                typeDescriptors.from(project.configurations.detachedConfiguration(project.dependencies.create(artifact())))
             }
         }
 
-        for (conf in expediterConfigurations) {
+        for (conf in spec.expediterConfigurations) {
             typeDescriptors.from(project.configurations.getByName(conf))
         }
 
