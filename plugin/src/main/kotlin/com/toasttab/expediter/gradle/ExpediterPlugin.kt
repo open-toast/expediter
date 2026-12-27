@@ -28,7 +28,11 @@ import org.gradle.language.base.plugins.LifecycleBasePlugin
 class ExpediterPlugin : Plugin<Project> {
     override fun apply(project: Project) {
         val cache = project.gradle.sharedServices.registerIfAbsent("expediterTypeCache", ApplicationTypeCache::class.java) { }
-        project.extensions.create<ExpediterExtension>("expediter", cache)
+        val extension = project.extensions.create<ExpediterExtension>("expediter", cache)
+
+        project.afterEvaluate {
+            extension.registerDefaultCheckIfUnconfigured()
+        }
 
         project.tasks.register("expedite") {
             dependsOn(project.tasks.withType<ExpediterTask>())

@@ -24,6 +24,7 @@ import org.gradle.api.GradleException
 import org.gradle.api.Project
 import org.gradle.api.provider.Provider
 import org.gradle.api.tasks.SourceSetContainer
+import org.gradle.kotlin.dsl.findByType
 import org.gradle.kotlin.dsl.getByType
 import org.gradle.kotlin.dsl.newInstance
 import org.gradle.kotlin.dsl.register
@@ -55,6 +56,18 @@ abstract class ExpediterExtension(
 
     fun ignore(configure: Action<IgnoreSpec>) {
         defaultChecks.ignore(configure)
+    }
+
+    /**
+     * Checks are registered as the extension is configured. If the extension is never configured,
+     * register the default check, so that applying the plugin is enough to check the main source set
+     * and its runtime classpath. Projects without a main source set, e.g. Android projects, where
+     * the application classes must be configured explicitly, are left alone.
+     */
+    internal fun registerDefaultCheckIfUnconfigured() {
+        if (specs.isEmpty() && project.extensions.findByType<SourceSetContainer>()?.findByName("main") != null) {
+            defaultChecks
+        }
     }
 
     private fun Project.sourceSet(sourceSet: String) = extensions.getByType<SourceSetContainer>().getByName(sourceSet)
