@@ -273,6 +273,12 @@ class ExpediterIntegrationTest {
             Issue.MissingType(
                 "com/toasttab/expediter/test/caller/MissingTypeCaller",
                 "com/toasttab/expediter/test/RemovedFunctionalInterface"
+            ),
+
+            // reported once, by the name of the element type, rather than as `[Lcom/toasttab/expediter/test/RemovedArrayElement;`
+            Issue.MissingType(
+                "com/toasttab/expediter/test/caller/ArrayMethodCaller",
+                "com/toasttab/expediter/test/RemovedArrayElement"
             )
         )
     }
