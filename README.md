@@ -235,10 +235,24 @@ expediter {
 }
 ```
 
-### Fallback platform APIs
+### Default platform APIs
 
-If no platform APIs are explicitly specified, the Gradle plugin will fall back to using the platform classloader
-of the JVM running the build. This setup is rarely useful and will emit a warning.
+If no platform APIs are explicitly specified, the Gradle plugin checks the application against the APIs
+of the Java version that the project is compiled for. The version is the `--release` flag of the `compileJava` task,
+if set, or else the target compatibility of the `java` extension, which follows the toolchain.
+
+```kotlin
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(11)
+    }
+}
+
+// equivalent to expediter { platform { jvmVersion = 11 } }
+```
+
+In projects without the `java` extension, the plugin falls back to the Java version of the JVM running the build
+and emits a warning.
 
 ## Run the task
 
