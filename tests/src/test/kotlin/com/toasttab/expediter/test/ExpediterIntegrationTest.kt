@@ -19,7 +19,7 @@ import com.toasttab.expediter.Expediter
 import com.toasttab.expediter.ignore.Ignore
 import com.toasttab.expediter.issue.Issue
 import com.toasttab.expediter.provider.ClasspathApplicationTypesProvider
-import com.toasttab.expediter.provider.PlatformClassloaderTypeProvider
+import com.toasttab.expediter.provider.JvmTypeProvider
 import com.toasttab.expediter.types.ClassfileSource
 import com.toasttab.expediter.types.ClassfileSourceType
 import com.toasttab.expediter.types.FieldAccessType
@@ -42,7 +42,9 @@ class ExpediterIntegrationTest {
         val scanner = ClasspathApplicationTypesProvider(
             testClasspath.map { ClassfileSource(it, ClassfileSourceType.UNKNOWN) }
         )
-        val issues = Expediter(Ignore.NOTHING, scanner, PlatformClassloaderTypeProvider).findIssues()
+        val issues = JvmTypeProvider.forCurrentJvm().use { platform ->
+            Expediter(Ignore.NOTHING, scanner, platform).findIssues()
+        }
 
         expectThat(issues).containsExactlyInAnyOrder(
             Issue.MissingMember(
