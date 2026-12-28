@@ -15,6 +15,8 @@
 
 package test;
 
+import java.io.File;
+import java.time.LocalDate;
 import java.util.concurrent.ConcurrentHashMap;
 import javax.management.Descriptor;
 
@@ -25,5 +27,15 @@ public class Caller {
 
     void fun2(Descriptor d) {
         
+    }
+
+    // available with the default and nio flavors of core library desugaring
+    Object fun3() {
+        return LocalDate.now();
+    }
+
+    // available with the nio flavor of core library desugaring
+    Object fun4(File f) {
+        return f.toPath();
     }
 }

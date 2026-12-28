@@ -171,6 +171,36 @@ expediter {
 }
 ```
 
+If the application is built with [core library desugaring](https://developer.android.com/studio/write/java8-support#library-desugaring),
+set the flavor of `desugar_jdk_libs` to check against. The flavor is one of `MINIMAL`, `DEFAULT`, or `NIO`.
+
+```kotlin
+import com.toasttab.expediter.gradle.config.CoreLibraryDesugaring
+
+expediter {
+    platform {
+        android {
+            sdk = 21
+            coreLibraryDesugaring = CoreLibraryDesugaring.NIO
+        }
+    }
+}
+```
+
+The shorthand uses the version of Gummy Bears that this version of Expediter was built against. To use a different
+version, set `gummyBearsVersion`.
+
+```kotlin
+expediter {
+    platform {
+        android {
+            sdk = 21
+            gummyBearsVersion = "0.17.0"
+        }
+    }
+}
+```
+
 Alternatively, configure the type descriptors explicitly.
 
 ```kotlin
