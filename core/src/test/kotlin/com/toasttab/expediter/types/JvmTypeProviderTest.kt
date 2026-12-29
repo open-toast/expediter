@@ -138,4 +138,30 @@ class JvmTypeProviderTest {
 
         expectThat(type).isNotNull()
     }
+
+    @Test
+    fun `current JVM exposes its public APIs only`() {
+        JvmTypeProvider.forCurrentJvm().use { provider ->
+            expectThat(provider.lookupPlatformType("java/lang/Object")).isNotNull()
+
+            // jdk.compiler is defined to the application class loader and not to the platform class loader
+            expectThat(provider.lookupPlatformType("com/sun/source/tree/Tree")).isNotNull()
+
+            // not exported
+            expectThat(provider.lookupPlatformType("jdk/internal/misc/Unsafe")).isNull()
+        }
+    }
+
+    @Test
+    fun `provider for the current JVM can be closed`() {
+        val provider = JvmTypeProvider.forCurrentJvm()
+
+        expectThat(provider.lookupPlatformType("java/lang/Object")).isNotNull()
+
+        provider.close()
+
+        expectThrows<IllegalStateException> {
+            provider.lookupPlatformType("java/lang/Object")
+        }
+    }
 }

@@ -22,8 +22,11 @@ import com.toasttab.expediter.gradle.service.ApplicationTypeCache
 import org.gradle.api.Action
 import org.gradle.api.GradleException
 import org.gradle.api.Project
+import org.gradle.api.plugins.JavaPlugin
+import org.gradle.api.plugins.JavaPluginExtension
 import org.gradle.api.provider.Provider
 import org.gradle.api.tasks.SourceSetContainer
+import org.gradle.api.tasks.compile.JavaCompile
 import org.gradle.kotlin.dsl.findByType
 import org.gradle.kotlin.dsl.getByType
 import org.gradle.kotlin.dsl.newInstance
@@ -90,6 +93,11 @@ abstract class ExpediterExtension(
     private fun ExpediterTask.configurePlatformClasses(spec: PlatformSpec) {
         jvmVersion = spec.jvmVersion
 
+        // the default platform, which is only used if the check does not configure any platform APIs
+        project.extensions.findByType<JavaPluginExtension>()?.let { java ->
+            inferredJvmVersion.set(project.provider { project.compiledJvmVersion(java) })
+        }
+
         spec.androidSpec.run {
             if (sdk != null) {
                 // a detached configuration, so that multiple checks can each resolve their own descriptors
@@ -112,6 +120,17 @@ abstract class ExpediterExtension(
         for (conf in spec.configurations) {
             platformArtifactCollection(selector.artifacts(conf))
         }
+    }
+
+    /**
+     * The Java version that the main classes of the project are compiled for: the `--release` flag
+     * of the `compileJava` task, if set, or else the target compatibility of the java extension,
+     * which follows the toolchain.
+     */
+    private fun Project.compiledJvmVersion(java: JavaPluginExtension): Int {
+        val release = (tasks.findByName(JavaPlugin.COMPILE_JAVA_TASK_NAME) as? JavaCompile)?.options?.release?.orNull
+
+        return release ?: java.targetCompatibility.majorVersion.toInt()
     }
 
     private fun check(name: String) = specs.computeIfAbsent(CheckKey(name)) { key ->
