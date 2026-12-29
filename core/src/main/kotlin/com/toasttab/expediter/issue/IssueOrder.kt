@@ -15,26 +15,46 @@
 
 package com.toasttab.expediter.issue
 
+import com.toasttab.expediter.types.MemberAccess
+
+/**
+ * Total orders of issues: two issues compare as equal only if they are equal, so a sorted report
+ * does not depend on the order in which the issues were found.
+ */
 object IssueOrder {
-    val CALLER: Comparator<Issue> = compareBy({
-        it.caller
-    }, {
-        it.target
-    }, {
-        it.description
-    })
+    private val KIND: Comparator<Issue> = compareBy { it::class.java.name }
 
-    val TYPE: Comparator<Issue> = compareBy({
-        it::class.java.name
-    }, {
-        it.target
-    }, {
-        it.caller
-    }, {
-        it.description
-    })
+    // Distinguishes issues of the same kind that share a caller and a target, e.g. two missing methods of one type.
+    private val DETAILS: Comparator<Issue> = compareBy<Issue> { it.member }.thenBy(LEXICOGRAPHIC) { it.qualifiers }
 
-    // Tiebreaker for issues that share a caller and a target, e.g. two missing methods of the same type.
-    // Without it, their relative order is that of the hash set they are collected in and varies between runs.
-    private val Issue.description get() = toString()
+    val CALLER: Comparator<Issue> = compareBy<Issue>({ it.caller }, { it.target }).then(KIND).then(DETAILS)
+
+    val TYPE: Comparator<Issue> = KIND.thenBy({ it.target }).thenBy({ it.caller }).then(DETAILS)
+}
+
+private val Issue.member: MemberAccess? get() = (this as? Issue.WithMemberAccess)?.member
+
+/**
+ * The properties of an issue other than its caller, target and member.
+ * The `when` is exhaustive so that a new kind of issue cannot be left out of the order.
+ */
+private val Issue.qualifiers: List<String> get() = when (this) {
+    is Issue.DuplicateType -> sources
+    is Issue.MissingApplicationSuperType -> missing.sorted()
+    is Issue.FinalApplicationSuperType -> final.sorted()
+    is Issue.CircularApplicationSuperType -> circular.sorted()
+    is Issue.MissingSuperType -> missing.sorted()
+    is Issue.UnknownIssue -> listOf(type)
+    is Issue.MissingType,
+    is Issue.MissingMember,
+    is Issue.AccessStaticMemberNonStatically,
+    is Issue.AccessInstanceMemberStatically,
+    is Issue.AccessInaccessibleMember,
+    is Issue.VirtualCallToInterface,
+    is Issue.InterfaceCallToClass,
+    is Issue.SpecialCallOutOfHierarchy -> emptyList()
+}
+
+private val LEXICOGRAPHIC = Comparator<List<String>> { a, b ->
+    a.zip(b).firstNotNullOfOrNull { (x, y) -> x.compareTo(y).takeIf { it != 0 } } ?: a.size.compareTo(b.size)
 }

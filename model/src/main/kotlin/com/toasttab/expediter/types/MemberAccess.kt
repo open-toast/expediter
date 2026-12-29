@@ -19,7 +19,7 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 @Serializable
-sealed interface MemberAccess {
+sealed interface MemberAccess : Comparable<MemberAccess> {
     /**
      * The type via which the member is accessed. E.g. for `"a".hashCode()`, the target type is `String`.
      */
@@ -42,6 +42,11 @@ sealed interface MemberAccess {
     val accessType: MemberAccessType
 
     fun withDeclaringType(declaringType: String): MemberAccess
+
+    /**
+     * Orders accesses by every property, so that two accesses compare as equal only if they are equal.
+     */
+    override fun compareTo(other: MemberAccess) = ORDER.compare(this, other)
 
     fun description(): String {
         return if (declaringType == null || declaringType == targetType) {
@@ -76,7 +81,17 @@ sealed interface MemberAccess {
     }
 }
 
+private val ORDER = compareBy<MemberAccess>(
+    { it.targetType },
+    { it.ref },
+    { it.declaringType },
+    { it is MemberAccess.FieldAccess },
+    { it.accessType.name }
+)
+
 interface MemberAccessType {
+    val name: String
+
     fun isStatic(): Boolean
 }
 
