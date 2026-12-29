@@ -48,8 +48,11 @@ class SourcesOptions : OptionGroup("Source Options") {
     val libraries: List<String> by option().multiple()
 
     fun sources(): List<ClassfileSource> =
-        projectClasses.map { ClassfileSource(File(it), ClassfileSourceType.PROJECT) } +
-            libraries.map { ClassfileSource(File(it), ClassfileSourceType.EXTERNAL_DEPENDENCY) }
+        (
+            projectClasses.map { ClassfileSource(File(it), ClassfileSourceType.PROJECT) } +
+                libraries.map { ClassfileSource(File(it), ClassfileSourceType.EXTERNAL_DEPENDENCY) }
+            // sources under the working directory are reported by their paths relative to it
+            ).map { it.namedRelativeTo(File("")) }
 }
 
 private fun readPlatformDescriptors(file: File): TypeDescriptors =

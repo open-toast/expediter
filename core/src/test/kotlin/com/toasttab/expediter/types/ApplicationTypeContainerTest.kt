@@ -31,6 +31,8 @@ class ApplicationTypeContainerTest {
         ClassfileSource(File(source), sourceType)
     )
 
+    private fun ApplicationType.namedRelativeTo(root: String) = ApplicationType(descriptor, memberAccess, referencedTypes, source.namedRelativeTo(File(root)))
+
     @Test
     fun `duplicates are described by file names`() {
         val container = ApplicationTypeContainer.create(
@@ -41,21 +43,17 @@ class ApplicationTypeContainerTest {
     }
 
     @Test
-    fun `ambiguous file names are qualified with parent directories`() {
+    fun `duplicates are described by the names of their sources`() {
         val container = ApplicationTypeContainer.create(
-            listOf(type("a/A", "/project/build/classes/java/main"), type("a/A", "/project/build/classes/kotlin/main"))
+            listOf(
+                type("a/A", "/project/app/build/classes/java/main").namedRelativeTo("/project"),
+                type("a/A", "/project/app/build/classes/kotlin/main").namedRelativeTo("/project")
+            )
         )
 
-        expectThat(container.duplicates).containsExactly(Issue.DuplicateType("a/A", listOf("kotlin/main", "java/main")))
-    }
-
-    @Test
-    fun `files that cannot be told apart are described by their paths`() {
-        val container = ApplicationTypeContainer.create(
-            listOf(type("a/A", "/libs/lib.jar"), type("a/A", "/libs/lib.jar"))
+        expectThat(container.duplicates).containsExactly(
+            Issue.DuplicateType("a/A", listOf("app/build/classes/kotlin/main", "app/build/classes/java/main"))
         )
-
-        expectThat(container.duplicates).containsExactly(Issue.DuplicateType("a/A", listOf("/libs/lib.jar", "/libs/lib.jar")))
     }
 
     @Test
