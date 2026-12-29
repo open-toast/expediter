@@ -21,6 +21,7 @@ import com.toasttab.expediter.parser.TypeSignature
 import com.toasttab.expediter.provider.PlatformTypeProvider
 import com.toasttab.expediter.roots.RootSelector
 import java.util.LinkedList
+import java.util.Optional
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentMap
 
@@ -59,7 +60,10 @@ class InspectedTypes(
     private val appTypes: ApplicationTypeContainer,
     private val platformTypeProvider: PlatformTypeProvider
 ) {
-    private val inspectedCache: ConcurrentMap<String, Type> = ConcurrentHashMap()
+    // Lookups are cached, including the failed ones, which are recorded as empty optionals.
+    // A missing type is typically referenced many times, and, without this, each reference would query
+    // the platform type providers again.
+    private val inspectedCache: ConcurrentMap<String, Optional<Type>> = ConcurrentHashMap()
 
     // Keyed by type rather than by name, because an application type and the platform type
     // that shadows it share the same name but have different hierarchies.
@@ -73,16 +77,20 @@ class InspectedTypes(
     private fun lookup(signature: TypeSignature): Type? {
         return if (signature.isArray()) {
             if (signature.primitive || lookup(signature.scalarSignature()) != null) {
-                inspectedCache[signature.name] ?: inspectedCache.computeIfAbsent(signature.name) { name ->
-                    PlatformType(ArrayDescriptor.create(name))
+                val cached = inspectedCache[signature.name] ?: inspectedCache.computeIfAbsent(signature.name) { name ->
+                    Optional.of(PlatformType(ArrayDescriptor.create(name)))
                 }
+
+                cached.get()
             } else {
                 null
             }
         } else {
-            inspectedCache[signature.scalarName] ?: inspectedCache.computeIfAbsent(signature.scalarName) { name ->
-                platformTypeProvider.lookupPlatformType(name)?.let(::PlatformType) ?: appTypes.appTypes[name]
+            val cached = inspectedCache[signature.scalarName] ?: inspectedCache.computeIfAbsent(signature.scalarName) { name ->
+                Optional.ofNullable(platformTypeProvider.lookupPlatformType(name)?.let(::PlatformType) ?: appTypes.appTypes[name])
             }
+
+            cached.orElse(null)
         }
     }
 

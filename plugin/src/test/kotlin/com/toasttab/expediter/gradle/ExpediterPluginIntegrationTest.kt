@@ -148,6 +148,28 @@ class ExpediterPluginIntegrationTest {
     }
 
     @ParameterizedWithGradleVersions
+    fun `inferred jvm level`(project: TestProject) {
+        project.buildAndFail("check")
+
+        val report = IssueReport.fromJson(project.dir.resolve("build/expediter.json").readText())
+
+        expectThat(report.issues).containsExactlyInAnyOrder(
+            Issue.MissingMember(
+                "test/Caller",
+                MemberAccess.MethodAccess(
+                    "java/lang/String",
+                    null,
+                    MemberSymbolicReference(
+                        "isBlank",
+                        "()Z"
+                    ),
+                    MethodAccessType.VIRTUAL
+                )
+            )
+        )
+    }
+
+    @ParameterizedWithGradleVersions
     fun `kotlin jvm compat`(project: TestProject) {
         project.buildAndFail("check")
 
