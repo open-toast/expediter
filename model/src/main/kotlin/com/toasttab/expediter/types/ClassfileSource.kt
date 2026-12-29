@@ -23,7 +23,25 @@ import java.io.File
 data class ClassfileSource(
     val file: File,
     val type: ClassfileSourceType,
-)
+    /** the name by which this source is reported, the file name by default */
+    val name: String = file.name
+) {
+    /**
+     * Names this source by its path relative to the root directory, e.g. `app/build/classes/java/main`,
+     * if it is located under the root directory. File names alone can be ambiguous, e.g. the class directories
+     * of a project are typically all called `main`.
+     */
+    fun namedRelativeTo(root: File): ClassfileSource {
+        val absoluteRoot = root.absoluteFile.normalize()
+        val absoluteFile = file.absoluteFile.normalize()
+
+        return if (absoluteFile != absoluteRoot && absoluteFile.startsWith(absoluteRoot)) {
+            copy(name = absoluteFile.relativeTo(absoluteRoot).invariantSeparatorsPath)
+        } else {
+            this
+        }
+    }
+}
 
 enum class ClassfileSourceType {
     /** unmanaged by the build system, e.g. a raw jar file */

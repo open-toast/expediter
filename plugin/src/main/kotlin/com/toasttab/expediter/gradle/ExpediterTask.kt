@@ -34,6 +34,7 @@ import org.gradle.api.GradleException
 import org.gradle.api.artifacts.ArtifactCollection
 import org.gradle.api.file.ConfigurableFileCollection
 import org.gradle.api.file.Directory
+import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.file.RegularFile
 import org.gradle.api.file.RegularFileProperty
 import org.gradle.api.model.ObjectFactory
@@ -151,6 +152,12 @@ abstract class ExpediterTask @Inject constructor(objects: ObjectFactory) : Defau
     @get:Input
     abstract val projectName: Property<String>
 
+    /**
+     * Class file sources under this directory are reported by their paths relative to it.
+     */
+    @get:Internal
+    abstract val rootProjectDirectory: DirectoryProperty
+
     @TaskAction
     fun execute() {
         val providers = mutableListOf<PlatformTypeProvider>()
@@ -196,8 +203,15 @@ abstract class ExpediterTask @Inject constructor(objects: ObjectFactory) : Defau
             }
         }.toSet()
 
-        val typeSources = applicationSourcesList + files.sources() + projectOutputDirs.sources() + projectOutputFiles.sources() +
-            sourceSetOutputs.map { ClassfileSource(it, ClassfileSourceType.PROJECT) }
+        // When a type is duplicated, the first occurrence is the one that is inspected. Project classes
+        // go first, as they do on a typical runtime classpath, so that they win over their duplicates in dependencies.
+        val typeSources = linkedSetOf<ClassfileSource>().apply {
+            addAll(sourceSetOutputs.map { ClassfileSource(it, ClassfileSourceType.PROJECT) })
+            addAll(projectOutputDirs.sources())
+            addAll(projectOutputFiles.sources())
+            addAll(applicationSourcesList)
+            addAll(files.sources())
+        }.map { it.namedRelativeTo(rootProjectDirectory.get().asFile) }
 
         logger.info("type sources = {}", typeSources)
 

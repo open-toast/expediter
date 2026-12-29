@@ -145,6 +145,7 @@ abstract class ExpediterExtension(
                 roots = spec.application.rootSelectorSpec.type
 
                 projectName.set(project.name)
+                rootProjectDirectory.set(project.rootDir)
             }
 
             project.configureAndroidOutputs(task, selector) { spec.application.androidSpec }
