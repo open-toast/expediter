@@ -13,6 +13,7 @@
  * limitations under the License.
  */
 
+import com.toasttab.expediter.gradle.config.CoreLibraryDesugaring
 
 plugins {
     java
@@ -43,7 +44,34 @@ expediter {
         platform {
             android {
                 sdk = 21
-                coreLibraryDesugaring = true
+                coreLibraryDesugaring = CoreLibraryDesugaring.DEFAULT
+            }
+        }
+    }
+
+    check("minimal") {
+        platform {
+            android {
+                sdk = 21
+                coreLibraryDesugaring = CoreLibraryDesugaring.MINIMAL
+            }
+        }
+    }
+
+    check("nio") {
+        platform {
+            android {
+                sdk = 21
+                coreLibraryDesugaring = CoreLibraryDesugaring.NIO
+            }
+        }
+    }
+
+    check("pinned") {
+        platform {
+            android {
+                sdk = 21
+                gummyBearsVersion = "0.16.0"
             }
         }
     }

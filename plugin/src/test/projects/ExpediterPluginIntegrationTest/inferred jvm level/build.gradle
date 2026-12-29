@@ -1,0 +1,23 @@
+plugins {
+    id 'java'
+    id 'com.toasttab.expediter'
+    id 'com.toasttab.testkit.coverage'
+}
+
+repositories {
+    mavenCentral()
+}
+
+// no platform is configured for expediter, so the check runs against the APIs of Java 8
+java {
+    sourceCompatibility = JavaVersion.VERSION_1_8
+    targetCompatibility = JavaVersion.VERSION_1_8
+}
+
+expediter {
+    failOnIssues = true
+
+    application {
+        sourceSet("main")
+    }
+}

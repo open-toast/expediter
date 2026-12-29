@@ -108,7 +108,16 @@ private class ApplicationTypeParser(private val source: ClassfileSource) : Class
                 )
 
                 referencedTypes.addAll(SignatureParser.parseMethod(descriptor).referencedTypes())
-                referencedTypes.add(owner)
+
+                val ownerType = SignatureParser.parseInternalType(owner)
+
+                if (ownerType.isArray()) {
+                    // methods can be invoked on arrays, e.g. `Foo[].clone()`, in which case
+                    // the owner is an array descriptor, and the referenced type is its element type
+                    referencedTypes.addAll(ownerType.referencedTypes())
+                } else {
+                    referencedTypes.add(owner)
+                }
 
                 // whether the constant pool entry is an InterfaceMethodref or a Methodref
                 if (isInterface) {

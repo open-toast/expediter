@@ -19,16 +19,20 @@ import com.toasttab.expediter.gradle.BuildConfig
 
 open class AndroidSpec {
     var sdk: Int? = null
-    var coreLibraryDesugaring: Boolean = false
     var gummyBearsVersion: String = BuildConfig.GUMMY_BEARS_VERSION
+
+    /**
+     * The flavor of core library desugaring to check against, or `null` if the application
+     * is built without core library desugaring.
+     */
+    var coreLibraryDesugaring: CoreLibraryDesugaring? = null
 
     fun artifact(): String {
         val base = "com.toasttab.android:gummy-bears-api-$sdk:$gummyBearsVersion"
 
-        return if (coreLibraryDesugaring) {
-            "$base:coreLib2@expediter"
-        } else {
-            "$base@expediter"
+        return when (val flavor = coreLibraryDesugaring) {
+            null -> "$base@expediter"
+            else -> "$base:${flavor.classifier}@expediter"
         }
     }
 }
