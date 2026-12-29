@@ -28,11 +28,14 @@ import org.gradle.api.internal.artifacts.configurations.ArtifactCollectionIntern
 import org.gradle.api.internal.artifacts.ivyservice.resolveengine.artifact.ArtifactVisitor
 import org.gradle.api.internal.artifacts.ivyservice.resolveengine.artifact.ResolvableArtifact
 import org.gradle.api.internal.attributes.ImmutableAttributes
+import org.gradle.api.logging.Logging
 import org.gradle.api.provider.ListProperty
 import org.gradle.api.provider.Provider
 import org.gradle.internal.DisplayName
 import org.gradle.internal.component.external.model.ImmutableCapabilities
 import org.gradle.internal.component.model.VariantIdentifier
+
+private val LOGGER = Logging.getLogger("com.toasttab.expediter")
 
 // Files that are explicitly listed as application classes are treated like the classes of the project itself,
 // i.e. they are roots. Otherwise, a check that only consists of such files would have no roots and inspect nothing.
@@ -56,6 +59,7 @@ fun ResolvableArtifact.source() = when (id.componentIdentifier) {
 // so we have to "override" multiple versions of this method.
 class ArtifactCollectingVisitor : ArtifactVisitor {
     private val sources = mutableListOf<ClassfileSource>()
+    private val failures = mutableListOf<Throwable>()
 
     // Gradle >= 9
     override fun visitArtifact(
@@ -104,9 +108,12 @@ class ArtifactCollectingVisitor : ArtifactVisitor {
     override fun requireArtifactFiles() = true
 
     override fun visitFailure(failure: Throwable) {
+        failures.add(failure)
     }
 
     fun sources() = sources
+
+    fun failures() = failures
 }
 
 // Returns a provider that, when realized, visits all artifacts of the given
@@ -117,6 +124,14 @@ fun ArtifactCollection.toClassfileSources(): Provider<List<ClassfileSource>> =
     artifactFiles.elements.map {
         val visitor = ArtifactCollectingVisitor()
         (this as ArtifactCollectionInternal).visitArtifacts(visitor)
+
+        // Artifact views are lenient, so that artifacts of other types are skipped. As a side effect,
+        // dependencies that fail to resolve are skipped as well. Their classes would then be silently
+        // absent from the inspected classpath, so at least make the failures visible.
+        for (failure in visitor.failures()) {
+            LOGGER.warn("Expediter could not resolve some of the classes to inspect, the report may be inaccurate: {}", failure.message)
+        }
+
         visitor.sources().toList()
     }
 

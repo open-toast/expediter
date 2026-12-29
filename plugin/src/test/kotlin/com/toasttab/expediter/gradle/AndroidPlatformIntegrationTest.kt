@@ -17,6 +17,9 @@ package com.toasttab.expediter.gradle
 
 import com.toasttab.expediter.issue.Issue
 import com.toasttab.expediter.issue.IssueReport
+import com.toasttab.expediter.types.MemberAccess
+import com.toasttab.expediter.types.MemberSymbolicReference
+import com.toasttab.expediter.types.MethodAccessType
 import com.toasttab.gradle.testkit.GradleVersion
 import com.toasttab.gradle.testkit.ParameterizedWithGradleVersions
 import com.toasttab.gradle.testkit.Property
@@ -40,22 +43,48 @@ class AndroidPlatformIntegrationTest {
     fun `multiple android checks`(project: TestProject) {
         project.build("check")
 
-        val plain = IssueReport.fromJson(project.dir.resolve("build/expediter-plain.json").readText())
-        val desugared = IssueReport.fromJson(project.dir.resolve("build/expediter-desugared.json").readText())
+        fun report(check: String) = IssueReport.fromJson(project.dir.resolve("build/expediter-$check.json").readText()).issues
+
+        val missingDescriptor = Issue.MissingType("test/Caller", "javax/management/Descriptor")
+        val missingLocalDate = Issue.MissingType("test/Caller", "java/time/LocalDate")
+        val missingPath = Issue.MissingType("test/Caller", "java/nio/file/Path")
+        val missingToPath = Issue.MissingMember(
+            "test/Caller",
+            MemberAccess.MethodAccess(
+                "java/io/File",
+                null,
+                MemberSymbolicReference("toPath", "()Ljava/nio/file/Path;"),
+                MethodAccessType.VIRTUAL
+            )
+        )
+
+        val withoutCoreLibraryDesugaring = arrayOf(missingDescriptor, missingLocalDate, missingPath, missingToPath)
+
+        expectThat(report("plain")).containsExactlyInAnyOrder(*withoutCoreLibraryDesugaring)
+
+        // the minimal flavor desugars neither java.time nor java.nio.file
+        expectThat(report("minimal")).containsExactlyInAnyOrder(*withoutCoreLibraryDesugaring)
+
+        // the default flavor desugars java.time, but not java.nio.file
+        expectThat(report("desugared")).containsExactlyInAnyOrder(missingDescriptor, missingPath, missingToPath)
+
+        // the nio flavor desugars both java.time and java.nio.file
+        expectThat(report("nio")).containsExactlyInAnyOrder(missingDescriptor)
+
+        // an explicit version of the descriptors overrides the default one; 0.16.0 does not backport String.isBlank
+        val missingIsBlank = Issue.MissingMember(
+            "test/Caller",
+            MemberAccess.MethodAccess(
+                "java/lang/String",
+                null,
+                MemberSymbolicReference("isBlank", "()Z"),
+                MethodAccessType.VIRTUAL
+            )
+        )
+
+        expectThat(report("pinned")).containsExactlyInAnyOrder(*withoutCoreLibraryDesugaring, missingIsBlank)
 
         // descriptors can also come from a configuration which is declared by the build
-        val explicit = IssueReport.fromJson(project.dir.resolve("build/expediter-explicit.json").readText())
-
-        expectThat(plain.issues).containsExactlyInAnyOrder(
-            Issue.MissingType("test/Caller", "javax/management/Descriptor")
-        )
-
-        expectThat(desugared.issues).containsExactlyInAnyOrder(
-            Issue.MissingType("test/Caller", "javax/management/Descriptor")
-        )
-
-        expectThat(explicit.issues).containsExactlyInAnyOrder(
-            Issue.MissingType("test/Caller", "javax/management/Descriptor")
-        )
+        expectThat(report("explicit")).containsExactlyInAnyOrder(*withoutCoreLibraryDesugaring)
     }
 }
