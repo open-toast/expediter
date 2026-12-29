@@ -63,6 +63,18 @@ sealed interface Issue {
     }
 
     @Serializable
+    @SerialName("application-superclass-interface")
+    data class ApplicationSuperclassIsInterface(override val caller: String, override val target: String) : Issue {
+        override fun toString() = "$caller extends interface $target as a class"
+    }
+
+    @Serializable
+    @SerialName("application-superinterface-class")
+    data class ApplicationSuperInterfaceIsClass(override val caller: String, override val target: String) : Issue {
+        override fun toString() = "$caller implements class $target as an interface"
+    }
+
+    @Serializable
     @SerialName("supertype-missing")
     data class MissingSuperType(override val caller: String, override val target: String, val missing: Set<String>) : Issue {
         override fun toString() = "$caller refers to type $target with missing super${missing.readable}"
