@@ -21,6 +21,7 @@ import com.toasttab.expediter.parser.TypeSignature
 import com.toasttab.expediter.provider.PlatformTypeProvider
 import com.toasttab.expediter.roots.RootSelector
 import java.util.LinkedList
+import java.util.Optional
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentMap
 
@@ -59,7 +60,12 @@ class InspectedTypes(
     private val appTypes: ApplicationTypeContainer,
     private val platformTypeProvider: PlatformTypeProvider
 ) {
-    private val inspectedCache: ConcurrentMap<String, Type> = ConcurrentHashMap(appTypes.appTypes)
+    // Lookups of platform types are cached, including the failed ones, which are recorded as empty optionals.
+    // A missing type is typically referenced many times, and, without this, each reference would query
+    // the platform type providers again.
+    private val inspectedCache: ConcurrentMap<String, Optional<Type>> = ConcurrentHashMap(
+        appTypes.appTypes.mapValues { (_, type) -> Optional.of<Type>(type) }
+    )
 
     private val hierarchyCache: MutableMap<String, TypeHierarchy> = hashMapOf()
 
@@ -71,9 +77,11 @@ class InspectedTypes(
                 null
             }
         } else {
-            inspectedCache[signature.scalarName] ?: inspectedCache.computeIfAbsent(signature.scalarName) { _ ->
-                platformTypeProvider.lookupPlatformType(signature.scalarName)?.let(::PlatformType)
+            val cached = inspectedCache[signature.scalarName] ?: inspectedCache.computeIfAbsent(signature.scalarName) { name ->
+                Optional.ofNullable(platformTypeProvider.lookupPlatformType(name)?.let(::PlatformType))
             }
+
+            cached.orElse(null)
         }
     }
 

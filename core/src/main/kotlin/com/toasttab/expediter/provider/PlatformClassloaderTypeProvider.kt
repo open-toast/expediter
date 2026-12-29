@@ -17,6 +17,11 @@ package com.toasttab.expediter.provider
 
 import com.toasttab.expediter.parser.TypeParsers
 
+/**
+ * Reads types via the platform class loader of the current JVM. Unlike [JvmTypeProvider], it exposes
+ * JDK internals and does not see the modules that are defined to the application class loader.
+ */
+@Deprecated("Use JvmTypeProvider, which only exposes the public APIs of the JVM", ReplaceWith("JvmTypeProvider.forCurrentJvm()"))
 object PlatformClassloaderTypeProvider : PlatformTypeProvider {
     override fun lookupPlatformType(name: String) =
         ClassLoader.getPlatformClassLoader().getResourceAsStream("$name.class")?.use {

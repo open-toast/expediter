@@ -23,7 +23,6 @@ import com.toasttab.expediter.issue.IssueOrder
 import com.toasttab.expediter.issue.IssueReport
 import com.toasttab.expediter.parser.TypeParsers
 import com.toasttab.expediter.provider.InMemoryPlatformTypeProvider
-import com.toasttab.expediter.provider.PlatformClassloaderTypeProvider
 import com.toasttab.expediter.provider.PlatformTypeProvider
 import com.toasttab.expediter.provider.PlatformTypeProviderChain
 import com.toasttab.expediter.scanner.ClasspathScanner
@@ -110,6 +109,28 @@ abstract class ExpediterTask @Inject constructor(objects: ObjectFactory) : Defau
     @Optional
     var jvmVersion: Int? = null
 
+    /**
+     * The Java version that the project is compiled for, if known. It is used as the platform
+     * when no platform APIs are configured.
+     */
+    @get:Internal
+    abstract val inferredJvmVersion: Property<Int>
+
+    /**
+     * The Java version whose APIs are used as the platform when no platform APIs are configured: the version that
+     * the project is compiled for or, if it is unknown, the version of the JVM that runs the build.
+     *
+     * It is an input only if it is actually used, so that changing it does not invalidate the checks
+     * that have an explicitly configured platform.
+     */
+    @get:Input
+    @get:Optional
+    val defaultJvmVersion: Int?
+        get() = if (hasNoPlatform()) inferredJvmVersion.getOrElse(Runtime.version().feature()) else null
+
+    private fun hasNoPlatform() =
+        jvmVersion == null && animalSnifferSignatures.isEmpty && typeDescriptors.isEmpty && platformArtifacts.isEmpty
+
     @get:InputFiles
     @get:PathSensitive(PathSensitivity.RELATIVE)
     abstract val animalSnifferSignatures: ConfigurableFileCollection
@@ -141,7 +162,15 @@ abstract class ExpediterTask @Inject constructor(objects: ObjectFactory) : Defau
     fun execute() {
         val providers = mutableListOf<PlatformTypeProvider>()
 
-        jvmVersion?.let {
+        defaultJvmVersion?.let {
+            if (inferredJvmVersion.isPresent) {
+                logger.info("No platform APIs specified, using the APIs of Java {}, which the project is compiled for.", it)
+            } else {
+                logger.warn("No platform APIs specified, falling back to the APIs of Java {}, which runs this build.", it)
+            }
+        }
+
+        (jvmVersion ?: defaultJvmVersion)?.let {
             providers.add(cache.get().jvmPlatform(it))
         }
 
@@ -166,12 +195,6 @@ abstract class ExpediterTask @Inject constructor(objects: ObjectFactory) : Defau
             GZIPInputStream(descriptorFile.inputStream().buffered()).use {
                 providers.add(InMemoryPlatformTypeProvider(TypeDescriptors.deserialize(it).types))
             }
-        }
-
-        if (jvmVersion == null && animalSnifferSignatures.isEmpty && typeDescriptors.isEmpty && platformSourcesList.isEmpty()) {
-            logger.warn("No platform APIs specified, falling back to the platform classloader of the current JVM.")
-
-            providers.add(PlatformClassloaderTypeProvider)
         }
 
         val ignores = ignoreFiles.flatMap { f ->

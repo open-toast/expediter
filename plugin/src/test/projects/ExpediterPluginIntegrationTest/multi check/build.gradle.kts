@@ -13,6 +13,8 @@
  * limitations under the License.
  */
 
+import com.toasttab.expediter.gradle.config.CoreLibraryDesugaring
+
 plugins {
     java
     id("com.toasttab.expediter")
@@ -28,7 +30,7 @@ expediter {
         platform {
             android {
                 sdk = 21
-                coreLibraryDesugaring = true
+                coreLibraryDesugaring = CoreLibraryDesugaring.DEFAULT
             }
         }
     }
