@@ -33,7 +33,7 @@ dependencies {
 
 expediter {
     check("plain") {
-        platform {
+        boot {
             android {
                 sdk = 21
             }
@@ -41,7 +41,7 @@ expediter {
     }
 
     check("desugared") {
-        platform {
+        boot {
             android {
                 sdk = 21
                 coreLibraryDesugaring = CoreLibraryDesugaring.DEFAULT
@@ -50,7 +50,7 @@ expediter {
     }
 
     check("minimal") {
-        platform {
+        boot {
             android {
                 sdk = 21
                 coreLibraryDesugaring = CoreLibraryDesugaring.MINIMAL
@@ -59,7 +59,7 @@ expediter {
     }
 
     check("nio") {
-        platform {
+        boot {
             android {
                 sdk = 21
                 coreLibraryDesugaring = CoreLibraryDesugaring.NIO
@@ -68,7 +68,7 @@ expediter {
     }
 
     check("pinned") {
-        platform {
+        boot {
             android {
                 sdk = 21
                 gummyBearsVersion = "0.16.0"
@@ -77,7 +77,7 @@ expediter {
     }
 
     check("explicit") {
-        platform {
+        boot {
             expediterConfiguration(descriptors.name)
         }
     }

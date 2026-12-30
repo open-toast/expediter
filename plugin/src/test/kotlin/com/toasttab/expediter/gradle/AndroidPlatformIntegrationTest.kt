@@ -25,8 +25,11 @@ import com.toasttab.gradle.testkit.ParameterizedWithGradleVersions
 import com.toasttab.gradle.testkit.Property
 import com.toasttab.gradle.testkit.TestKit
 import com.toasttab.gradle.testkit.TestProject
+import org.junit.jupiter.api.Disabled
 import strikt.api.expectThat
+import strikt.assertions.contains
 import strikt.assertions.containsExactlyInAnyOrder
+import strikt.assertions.isEmpty
 import kotlin.io.path.readText
 
 private const val KOTLIN_FOR_GRADLE_8 = "2.2.21"
@@ -86,5 +89,31 @@ class AndroidPlatformIntegrationTest {
 
         // descriptors can also come from a configuration which is declared by the build
         expectThat(report("explicit")).containsExactlyInAnyOrder(*withoutCoreLibraryDesugaring)
+    }
+
+    @Disabled("requires a version of Gummy Bears that describes the libraries built into Android, see open-toast/gummy-bears#277")
+    @ParameterizedWithGradleVersions
+    fun `built-in libraries`(project: TestProject) {
+        val result = project.build("check")
+
+        fun report(check: String) = IssueReport.fromJson(project.dir.resolve("build/expediter-$check.json").readText()).issues
+
+        val missingEncodeHexString = Issue.MissingMember(
+            "test/Caller",
+            MemberAccess.MethodAccess(
+                "org/apache/commons/codec/binary/Hex",
+                null,
+                MemberSymbolicReference("encodeHexString", "([B)Ljava/lang/String;"),
+                MethodAccessType.STATIC
+            )
+        )
+
+        expectThat(report("api21")).containsExactlyInAnyOrder(missingEncodeHexString)
+        expectThat(report("api28")).isEmpty()
+        expectThat(report("api28Library")).containsExactlyInAnyOrder(missingEncodeHexString)
+        expectThat(report("api21Library")).containsExactlyInAnyOrder(missingEncodeHexString)
+
+        expectThat(report("pinned")).isEmpty()
+        expectThat(result.output).contains("com.toasttab.android:gummy-bears-api-21:0.17.0:hidden@expediter is not available")
     }
 }

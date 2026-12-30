@@ -5,7 +5,7 @@
 [![Gradle Portal](https://img.shields.io/maven-metadata/v/https/plugins.gradle.org/m2/com/toasttab/expediter/core/maven-metadata.xml.svg?label=gradle-portal&color=yellowgreen)](https://plugins.gradle.org/plugin/com.toasttab.expediter)
 [![codecov](https://codecov.io/gh/open-toast/expediter/graph/badge.svg?token=XYNHV3RVX0)](https://codecov.io/gh/open-toast/expediter)
 
-Checks for binary incompatibilities between your application classes, application dependencies, and platform APIs at build time.
+Checks for binary incompatibilities between your application classes, application dependencies, and the APIs of the runtime at build time.
 
 ## Before you use it
 
@@ -31,16 +31,23 @@ This tool can detect certain binary incompatibilities at build time. Specificall
 * Static methods and fields accessed non-statically and vice-versa
 * Inaccessible methods and fields
 
-## Application vs platform classes
+## Application, boot, and provided classes
 
-Conceptually, the inputs for running the tool are _application classes_ and _platform APIs_. The application
-classes are the classes that need to be validated, and the platform APIs are the APIs provided by the runtime
-environment of the application, e.g. the JVM or the Android SDK.
+Conceptually, the inputs for running the tool are three sets of classes.
 
-Typically, the application classes are the classes compiled directly by the project and the classes from the project's 
-runtime dependencies that they reference.
+* _Application classes_ are the classes that need to be validated. Typically, these are the classes compiled directly
+by the project and the classes from the project's runtime dependencies that they reference.
+* The _boot classpath_ is the APIs of the runtime itself, e.g. the JVM or the Android SDK. It can be specified by the JVM,
+serialized type descriptors, or a set of dependencies.
+* _Provided classes_ are the classes of the libraries that the runtime environment supplies in addition to the boot classpath,
+e.g. the APIs of a container. They are optional.
 
-The platform APIs can be specified by the JVM, a set of dependencies, or serialized type descriptors.
+Only application classes are validated. Boot and provided classes are what application classes are validated against.
+
+A class name is resolved the way the runtime resolves it, in the order of class loader delegation: the boot classpath first,
+then provided classes, then application classes. An application class that has the same name as a boot or a provided class
+is never loaded, so it is not validated, and references to it are validated against the class that takes precedence.
+For example, a copy of `org.json` bundled with an Android application is ignored in favor of the one in the Android framework.
 
 ## Basic Gradle setup
 
@@ -135,20 +142,20 @@ expediter {
 }
 ```
 
-## Platform APIs
+## Boot classpath
 
-Platform APIs can be provided by the JVM or specified as a set of dependencies or published type descriptors in the
+The boot classpath can be provided by the JVM or specified as published type descriptors in the
 native [Expediter](proto/src/main/proto/toasttab/expediter/v1) or [Animal Sniffer](https://www.mojohaus.org/animal-sniffer/)
-format.
+format or as a set of dependencies.
 
-### JVM platform APIs
+### JVM APIs
 
-To use platform APIs provided by a specific version of the JVM, use the `jvmVersion` property. You need to run the build
+To use the APIs of a specific version of the JVM, use the `jvmVersion` property. You need to run the build
 on a JVM version that is at least the specified `jvmVersion`.
 
 ```
 expediter {
-    platform {
+    boot {
         jvmVersion = 11
     }
 }
@@ -156,7 +163,7 @@ expediter {
 
 ### Serialized type descriptors
 
-You can use published type descriptors instead of, or in addition to, the JVM to describe platform APIs. 
+You can use published type descriptors instead of, or in addition to, the JVM to describe the boot classpath. 
 
 This is useful, for example, when checking compatibility with a specific Android SDK.
 
@@ -164,7 +171,7 @@ For Android compatibility, you may use a shorthand, which will set up the [Gummy
 
 ```kotlin
 expediter {
-    platform {
+    boot {
         android {
             sdk = 21
         }
@@ -179,7 +186,7 @@ set the flavor of `desugar_jdk_libs` to check against. The flavor is one of `MIN
 import com.toasttab.expediter.gradle.config.CoreLibraryDesugaring
 
 expediter {
-    platform {
+    boot {
         android {
             sdk = 21
             coreLibraryDesugaring = CoreLibraryDesugaring.NIO
@@ -193,7 +200,7 @@ version, set `gummyBearsVersion`.
 
 ```kotlin
 expediter {
-    platform {
+    boot {
         android {
             sdk = 21
             gummyBearsVersion = "0.17.0"
@@ -206,7 +213,7 @@ Alternatively, configure the type descriptors explicitly.
 
 ```kotlin
 expediter {
-    platform {
+    boot {
         expediterConfiguration("_descriptors_")
     }
 }
@@ -222,7 +229,7 @@ Expediter can also consume Animal Sniffer signatures.
 
 ```kotlin
 expediter {
-    platform {
+    boot {
         animalSnifferConfiguration("_animal_sniffer_descriptors_")
     }
 }
@@ -234,41 +241,48 @@ dependencies {
 }
 ```
 
-### Dependencies as platform APIs
+### Libraries built into Android
 
-In addition to type descriptors and the JVM, plain dependencies can be used to describe platform APIs.
+Android ships its own, old copies of a few libraries, such as `org.json`, commons-codec, and the Apache HTTP client.
+Up to API 27, they are on the boot classpath and take precedence over the copies that the application bundles.
+A call to a method that only exists in the bundled copy, e.g. `Hex.encodeHexString`, fails with `NoSuchMethodError`.
 
-```kotlin
-expediter {
-    platform {
-        configuration("runtimeClasspath")
-    }
-}
-```
+The `android` shorthand accounts for that. Some of these libraries are not APIs: they are _hidden_ on the boot classpath
+and are gone from it in API 28. Such classes take precedence over the bundled classes of the same name,
+but they do not make a reference to a class that the application does not bundle valid.
 
-This can be used to emulate the default behavior of Animal Sniffer, where only the project classes are validated
-against platform APIs, but dependencies are not.
+The hidden classes are described by newer versions of Gummy Bears. With a `gummyBearsVersion` that does not describe them,
+they are not accounted for, and a warning is logged.
 
-For example, to validate that a library's source code is compatible with a specific version of Android without
-validating the library's dependencies, use the setup below.
+From API 28, commons-codec and the Apache HTTP client are in the `org.apache.http.legacy` library, which is only available
+to applications that request it with `<uses-library>` in the manifest. Declare the library to have its classes provided.
 
 ```kotlin
 expediter {
-    application {
-        sourceSet("main")
-    }
-    platform {
+    boot {
         android {
-            sdk = 21
+            sdk = 28
+            usesLibrary("org.apache.http.legacy")
         }
-        configuration("runtimeClasspath")
     }
 }
 ```
 
-### Default platform APIs
+### Dependencies as the boot classpath
 
-If no platform APIs are explicitly specified, the Gradle plugin checks the application against the APIs
+The boot classpath can also be a set of plain dependencies, e.g. a configuration that resolves to `android.jar`.
+
+```kotlin
+expediter {
+    boot {
+        configuration("_android_jar_")
+    }
+}
+```
+
+### Default boot classpath
+
+If no boot classpath is explicitly specified, the Gradle plugin checks the application against the APIs
 of the Java version that the project is compiled for. The version is the `--release` flag of the `compileJava` task,
 if set, or else the target compatibility of the `java` extension, which follows the toolchain.
 
@@ -279,11 +293,73 @@ java {
     }
 }
 
-// equivalent to expediter { platform { jvmVersion = 11 } }
+// equivalent to expediter { boot { jvmVersion = 11 } }
 ```
 
 In projects without the `java` extension, the plugin falls back to the Java version of the JVM running the build
 and emits a warning.
+
+## Provided classes
+
+Provided classes are the classes that the runtime environment supplies in addition to the boot classpath.
+They are not validated, but application classes are validated against them. Like the boot classpath, they can be specified
+as dependencies or type descriptors in the Expediter or Animal Sniffer format.
+
+```kotlin
+expediter {
+    provided {
+        configuration("compileOnly")
+        expediterConfiguration("_descriptors_")
+        animalSnifferConfiguration("_animal_sniffer_descriptors_")
+    }
+}
+```
+
+### Animal Sniffer mode
+
+Animal Sniffer only validates the classes of the project itself and not its dependencies. To do the same,
+declare the dependencies of the project as provided.
+
+```kotlin
+expediter {
+    boot {
+        android {
+            sdk = 21
+        }
+    }
+    provided {
+        dependencies()
+    }
+}
+```
+
+With `dependencies()`, the application classes default to the classes of the project, and the runtime dependencies
+that would otherwise be application classes are provided.
+
+This makes migrating from Animal Sniffer straightforward, since the existing signatures can be reused.
+
+```kotlin
+expediter {
+    boot {
+        animalSnifferConfiguration("signature")
+    }
+    provided {
+        dependencies()
+    }
+}
+```
+
+Unlike Animal Sniffer, Expediter still validates how the classes of the project use their dependencies,
+and it does not support annotations like `@IgnoreJRERequirement`; use [ignores](#ignores) instead.
+
+## Migrating from `platform`
+
+Earlier versions had a single `platform` block, which did not tell the boot classpath from provided classes.
+It still works but is deprecated.
+
+* `jvmVersion`, `android`, `expediterConfiguration`, and `animalSnifferConfiguration` now belong in `boot`.
+* `configuration` now belongs in `provided` or, if the configuration is the boot classpath, e.g. `android.jar`, in `boot`.
+Within `platform`, it is treated as provided.
 
 ## Run the task
 
@@ -322,7 +398,7 @@ expediter {
 
 ## Executing multiple checks
 
-Expediter can execute checks for multiple combinations of application and platform types within the same 
+Expediter can execute checks for multiple combinations of application, boot, and provided classes within the same 
 project.
 
 For example, to check application classes against Java 11 and Android SDK 21.
@@ -330,13 +406,13 @@ For example, to check application classes against Java 11 and Android SDK 21.
 ```kotlin
 expediter {
     check("jvm") {
-        platform {
+        boot {
             jvmVersion = 11
         }
     }
     
     check("android") {
-        platform {
+        boot {
             android {
                 sdk = 21
             }
@@ -365,7 +441,7 @@ java -jar cli-<version>-all.jar check \
   --output=expediter.json
 ```
 
-The platform can be provided either as `--jvm-platform=<version>` or as `--platform-descriptors=<file>` pointing to a gzipped `TypeDescriptors` proto file (the same format produced by `describe`). Known issues can be suppressed with one or more `--ignores-files` arguments.
+The boot classpath can be provided either as `--jvm-platform=<version>` or as `--platform-descriptors=<file>` pointing to a gzipped `TypeDescriptors` proto file (the same format produced by `describe`). Provided classes, which are not inspected, can be added with `--provided-libraries=<jar>` and `--provided-descriptors=<file>`. Known issues can be suppressed with one or more `--ignores-files` arguments.
 
 ### `describe`
 

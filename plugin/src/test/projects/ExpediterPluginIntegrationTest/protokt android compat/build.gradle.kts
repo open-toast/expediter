@@ -31,7 +31,7 @@ repositories {
 expediter {
     failOnIssues = true
 
-    platform {
+    boot {
         android {
             sdk = 21
         }

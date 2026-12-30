@@ -31,6 +31,7 @@ import strikt.api.expectThat
 import strikt.assertions.any
 import strikt.assertions.contains
 import strikt.assertions.doesNotContain
+import strikt.assertions.isEmpty
 import strikt.assertions.isEqualTo
 import strikt.assertions.isNotEmpty
 import java.io.ByteArrayOutputStream
@@ -71,6 +72,30 @@ class ExpediterCliCommandIntegrationTest {
                 target = "java/lang/module/ModuleFinder"
             )
         )
+    }
+
+    @Test
+    fun `run on self with provided libraries`() {
+        val output = dir.resolve("expediter.json")
+
+        val libraryArgs = System.getProperty("libraries").split(File.pathSeparatorChar).flatMap {
+            listOf("--provided-libraries", it)
+        }
+
+        ExpediterCliCommand().main(
+            listOf("check") + libraryArgs + listOf(
+                "--project-classes", System.getProperty("classes"),
+                "--output", output.toString(),
+                "--jvm-platform", "8"
+            )
+        )
+
+        val report = output.inputStream().use {
+            IssueReport.fromJson(it)
+        }
+
+        // provided libraries resolve the references of the project classes but are not inspected themselves
+        expectThat(report.issues).isEmpty()
     }
 
     @Test

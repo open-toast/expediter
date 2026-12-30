@@ -102,21 +102,19 @@ class PlatformPrecedenceTest {
     }
 
     @Test
-    fun `shadowed application type is still inspected with its own hierarchy`() {
+    fun `shadowed application type is not inspected`() {
         val issues = findIssues(
             listOf(descriptor("org/json/JSONObject", "java/lang/Object", "old")),
-            appType(descriptor("org/json/JSONObject", "org/json/MissingBase", "old")),
+            // the bundled copy is never loaded, so neither its broken hierarchy nor its broken call is an issue
+            appType(descriptor("org/json/JSONObject", "org/json/MissingBase", "old"), call("org/json/JSONObject", "addedInNewerVersion")),
             appType(descriptor("app/Caller", "java/lang/Object"), call("org/json/JSONObject", "old"))
         )
 
-        // the caller resolves the complete platform type, while the bundled copy is reported for its own broken hierarchy
-        expectThat(issues).containsExactly(
-            Issue.MissingApplicationSuperType("org/json/JSONObject", setOf("org/json/MissingBase"))
-        )
+        expectThat(issues).isEmpty()
     }
 
     @Test
-    fun `shadowed application type that indirectly extends the platform type of the same name is not circular`() {
+    fun `application type that extends a platform type of the same name as a shadowed application type is not circular`() {
         val issues = findIssues(
             listOf(descriptor("org/json/JSONObject", "java/lang/Object", "old")),
             appType(descriptor("org/json/JSONObject", "lib/Base", "old")),

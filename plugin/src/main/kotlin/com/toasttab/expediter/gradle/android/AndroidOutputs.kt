@@ -25,7 +25,7 @@ import com.toasttab.expediter.gradle.config.AndroidApplicationSpec
 import org.gradle.api.Project
 import org.gradle.api.tasks.TaskProvider
 
-fun Project.configureAndroidOutputs(taskProvider: TaskProvider<ExpediterTask>, artifactSelector: ArtifactSelector, specProvider: () -> AndroidApplicationSpec?) {
+fun Project.configureAndroidOutputs(taskProvider: TaskProvider<ExpediterTask>, artifactSelector: ArtifactSelector, dependenciesProvided: () -> Boolean, specProvider: () -> AndroidApplicationSpec?) {
     project.whenAndroidPluginApplied {
         project.extensions.getByType(AndroidComponentsExtension::class.java).onVariants { variant ->
             val spec = specProvider()
@@ -41,7 +41,13 @@ fun Project.configureAndroidOutputs(taskProvider: TaskProvider<ExpediterTask>, a
 
                     if (spec.withRuntimeConfiguration) {
                         taskProvider.configure {
-                            artifactCollection(artifactSelector.artifacts(variant.runtimeConfiguration))
+                            val dependencies = artifactSelector.artifacts(variant.runtimeConfiguration)
+
+                            if (dependenciesProvided()) {
+                                providedArtifactCollection(dependencies)
+                            } else {
+                                artifactCollection(dependencies)
+                            }
                         }
                     }
                 }

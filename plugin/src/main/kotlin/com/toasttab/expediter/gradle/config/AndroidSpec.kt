@@ -16,6 +16,7 @@
 package com.toasttab.expediter.gradle.config
 
 import com.toasttab.expediter.gradle.BuildConfig
+import org.gradle.api.GradleException
 
 open class AndroidSpec {
     var sdk: Int? = null
@@ -27,12 +28,58 @@ open class AndroidSpec {
      */
     var coreLibraryDesugaring: CoreLibraryDesugaring? = null
 
-    fun artifact(): String {
-        val base = "com.toasttab.android:gummy-bears-api-$sdk:$gummyBearsVersion"
+    /**
+     * The shared libraries that the application requests with `<uses-library>` in its manifest.
+     */
+    val libraries: MutableSet<String> = linkedSetOf()
 
-        return when (val flavor = coreLibraryDesugaring) {
-            null -> "$base@expediter"
-            else -> "$base:${flavor.classifier}@expediter"
+    /**
+     * Declares that the application requests a shared library with `<uses-library>` in its manifest,
+     * so that the classes of the library are available to it. Only `org.apache.http.legacy` is supported.
+     */
+    fun usesLibrary(name: String) {
+        if (name !in LIBRARY_CLASSIFIERS) {
+            throw GradleException("Unsupported Android library $name. Supported libraries are ${LIBRARY_CLASSIFIERS.keys}.")
         }
+
+        libraries.add(name)
+    }
+
+    private fun base() = "com.toasttab.android:gummy-bears-api-$sdk:$gummyBearsVersion"
+
+    fun artifact(): String {
+        return when (val flavor = coreLibraryDesugaring) {
+            null -> "${base()}@expediter"
+            else -> "${base()}:${flavor.classifier}@expediter"
+        }
+    }
+
+    /**
+     * The descriptors of the classes that are on the boot classpath of this [sdk] but are not its APIs,
+     * or `null` if there are none. Up to API 27, these are the built-in copies of commons-codec, commons-logging,
+     * and, from API 23, the Apache HTTP client.
+     */
+    fun hiddenArtifact(): String? {
+        return if (requireNotNull(sdk) < SHARED_LIBRARIES_MIN_SDK) "${base()}:hidden@expediter" else null
+    }
+
+    /**
+     * The descriptors of the shared [libraries] that are not on the boot classpath of this [sdk].
+     */
+    fun libraryArtifacts(): List<String> {
+        return if (requireNotNull(sdk) < SHARED_LIBRARIES_MIN_SDK) {
+            emptyList()
+        } else {
+            libraries.map { "${base()}:${LIBRARY_CLASSIFIERS.getValue(it)}@expediter" }
+        }
+    }
+
+    companion object {
+        /**
+         * The first API level where `org.apache.http.legacy` is a shared library and not a part of the boot classpath.
+         */
+        const val SHARED_LIBRARIES_MIN_SDK = 28
+
+        private val LIBRARY_CLASSIFIERS = mapOf("org.apache.http.legacy" to "httpLegacy")
     }
 }

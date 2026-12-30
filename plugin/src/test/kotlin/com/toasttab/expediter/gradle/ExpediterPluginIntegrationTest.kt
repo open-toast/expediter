@@ -126,6 +126,43 @@ class ExpediterPluginIntegrationTest {
     }
 
     @ParameterizedWithGradleVersions
+    fun `animal sniffer mode`(project: TestProject) {
+        project.buildAndFail("check")
+
+        val report = IssueReport.fromJson(project.dir.resolve("build/expediter.json").readText())
+
+        // only the classes of the project are inspected; its dependencies are provided
+        expectThat(report.issues).containsExactlyInAnyOrder(
+            Issue.MissingMember(
+                "test/Caller",
+                MemberAccess.MethodAccess(
+                    "java/util/concurrent/ConcurrentHashMap",
+                    null,
+                    MemberSymbolicReference(
+                        "computeIfAbsent",
+                        "(Ljava/lang/Object;Ljava/util/function/Function;)Ljava/lang/Object;"
+                    ),
+                    MethodAccessType.VIRTUAL
+                )
+            ),
+
+            Issue.MissingType("test/Caller", "java/util/function/Function")
+        )
+    }
+
+    @ParameterizedWithGradleVersions
+    fun `legacy platform of jars only`(project: TestProject) {
+        project.build("check")
+
+        val report = IssueReport.fromJson(project.dir.resolve("build/expediter.json").readText())
+
+        // a legacy platform that only consists of jars replaces the default JVM APIs
+        expectThat(report.issues).contains(
+            Issue.MissingApplicationSuperType("test/Caller", setOf("java/lang/Object"))
+        )
+    }
+
+    @ParameterizedWithGradleVersions
     fun `jvm compat`(project: TestProject) {
         project.buildAndFail("check")
 

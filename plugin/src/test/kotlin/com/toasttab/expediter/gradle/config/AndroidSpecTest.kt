@@ -16,8 +16,12 @@
 package com.toasttab.expediter.gradle.config
 
 import com.toasttab.expediter.gradle.BuildConfig
+import org.gradle.api.GradleException
 import org.junit.jupiter.api.Test
 import strikt.api.expectThat
+import strikt.api.expectThrows
+import strikt.assertions.containsExactly
+import strikt.assertions.isEmpty
 import strikt.assertions.isEqualTo
 
 class AndroidSpecTest {
@@ -56,5 +60,37 @@ class AndroidSpecTest {
 
         expectThat(spec { coreLibraryDesugaring = CoreLibraryDesugaring.DEFAULT }.artifact())
             .isEqualTo("com.toasttab.android:gummy-bears-api-21:$default:coreLib2@expediter")
+    }
+
+    @Test
+    fun `hidden boot classpath classes are described up to api 27`() {
+        expectThat(spec { sdk = 27 }.hiddenArtifact()).isEqualTo("com.toasttab.android:gummy-bears-api-27:$default:hidden@expediter")
+        expectThat(spec { sdk = 28 }.hiddenArtifact()).isEqualTo(null)
+    }
+
+    @Test
+    fun `hidden boot classpath classes do not depend on the desugaring flavor`() {
+        expectThat(spec { coreLibraryDesugaring = CoreLibraryDesugaring.NIO }.hiddenArtifact())
+            .isEqualTo("com.toasttab.android:gummy-bears-api-21:$default:hidden@expediter")
+    }
+
+    @Test
+    fun `shared libraries are described from api 28`() {
+        expectThat(
+            spec {
+                sdk = 28
+                usesLibrary("org.apache.http.legacy")
+            }.libraryArtifacts()
+        ).containsExactly("com.toasttab.android:gummy-bears-api-28:$default:httpLegacy@expediter")
+
+        expectThat(spec { sdk = 28 }.libraryArtifacts()).isEmpty()
+
+        // up to api 27, the library is a part of the boot classpath
+        expectThat(spec { usesLibrary("org.apache.http.legacy") }.libraryArtifacts()).isEmpty()
+    }
+
+    @Test
+    fun `unknown shared libraries are rejected`() {
+        expectThrows<GradleException> { spec { usesLibrary("android.test.runner") } }
     }
 }

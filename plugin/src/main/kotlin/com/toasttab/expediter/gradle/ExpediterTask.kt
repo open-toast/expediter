@@ -23,6 +23,7 @@ import com.toasttab.expediter.issue.IssueOrder
 import com.toasttab.expediter.issue.IssueReport
 import com.toasttab.expediter.parser.TypeParsers
 import com.toasttab.expediter.provider.InMemoryPlatformTypeProvider
+import com.toasttab.expediter.provider.PlatformTypeLayers
 import com.toasttab.expediter.provider.PlatformTypeProvider
 import com.toasttab.expediter.provider.PlatformTypeProviderChain
 import com.toasttab.expediter.scanner.ClasspathScanner
@@ -61,7 +62,10 @@ abstract class ExpediterTask @Inject constructor(objects: ObjectFactory) : Defau
     internal val applicationSources: ListProperty<ClassfileSource> = objects.listProperty(ClassfileSource::class.java)
 
     @get:Internal
-    internal val platformSources: ListProperty<ClassfileSource> = objects.listProperty(ClassfileSource::class.java)
+    internal val bootSources: ListProperty<ClassfileSource> = objects.listProperty(ClassfileSource::class.java)
+
+    @get:Internal
+    internal val providedSources: ListProperty<ClassfileSource> = objects.listProperty(ClassfileSource::class.java)
 
     @get:Classpath
     abstract override val projectOutputFiles: ListProperty<RegularFile>
@@ -82,8 +86,17 @@ abstract class ExpediterTask @Inject constructor(objects: ObjectFactory) : Defau
     @get:Classpath
     abstract val applicationArtifacts: ConfigurableFileCollection
 
+    /**
+     * Jars that make up the boot classpath, e.g. `android.jar`.
+     */
     @get:Classpath
-    abstract val platformArtifacts: ConfigurableFileCollection
+    abstract val bootArtifacts: ConfigurableFileCollection
+
+    /**
+     * Jars of the libraries that the runtime environment provides. Their classes are not inspected.
+     */
+    @get:Classpath
+    abstract val providedArtifacts: ConfigurableFileCollection
 
     @get:Classpath
     abstract val files: ConfigurableFileCollection
@@ -93,9 +106,14 @@ abstract class ExpediterTask @Inject constructor(objects: ObjectFactory) : Defau
         applicationSources.addAll(artifactCollection.toClassfileSources())
     }
 
-    fun platformArtifactCollection(artifactCollection: ArtifactCollection) {
-        platformArtifacts.from(artifactCollection.artifactFiles)
-        platformSources.addAll(artifactCollection.toClassfileSources())
+    fun bootArtifactCollection(artifactCollection: ArtifactCollection) {
+        bootArtifacts.from(artifactCollection.artifactFiles)
+        bootSources.addAll(artifactCollection.toClassfileSources())
+    }
+
+    fun providedArtifactCollection(artifactCollection: ArtifactCollection) {
+        providedArtifacts.from(artifactCollection.artifactFiles)
+        providedSources.addAll(artifactCollection.toClassfileSources())
     }
 
     @get:OutputFile
@@ -109,34 +127,68 @@ abstract class ExpediterTask @Inject constructor(objects: ObjectFactory) : Defau
     var jvmVersion: Int? = null
 
     /**
-     * The Java version that the project is compiled for, if known. It is used as the platform
-     * when no platform APIs are configured.
+     * Whether the APIs of [defaultJvmVersion] are used when no boot classpath is configured.
+     */
+    @Input
+    var defaultBoot: Boolean = true
+
+    /**
+     * The Java version that the project is compiled for, if known. It is used as the boot classpath
+     * when none is configured.
      */
     @get:Internal
     abstract val inferredJvmVersion: Property<Int>
 
     /**
-     * The Java version whose APIs are used as the platform when no platform APIs are configured: the version that
+     * The Java version whose APIs are used as the boot classpath when none is configured: the version that
      * the project is compiled for or, if it is unknown, the version of the JVM that runs the build.
      *
      * It is an input only if it is actually used, so that changing it does not invalidate the checks
-     * that have an explicitly configured platform.
+     * that have an explicitly configured boot classpath.
      */
     @get:Input
     @get:Optional
     val defaultJvmVersion: Int?
-        get() = if (hasNoPlatform()) inferredJvmVersion.getOrElse(Runtime.version().feature()) else null
+        get() = if (defaultBoot && hasNoBoot()) inferredJvmVersion.getOrElse(Runtime.version().feature()) else null
 
-    private fun hasNoPlatform() =
-        jvmVersion == null && animalSnifferSignatures.isEmpty && typeDescriptors.isEmpty && platformArtifacts.isEmpty
+    private fun hasNoBoot() =
+        jvmVersion == null && animalSnifferSignatures.isEmpty && typeDescriptors.isEmpty && bootArtifacts.isEmpty
 
+    /**
+     * Animal Sniffer signatures of the boot classpath.
+     */
     @get:InputFiles
     @get:PathSensitive(PathSensitivity.RELATIVE)
     abstract val animalSnifferSignatures: ConfigurableFileCollection
 
+    /**
+     * Type descriptors of the boot classpath.
+     */
     @get:InputFiles
     @get:PathSensitive(PathSensitivity.RELATIVE)
     abstract val typeDescriptors: ConfigurableFileCollection
+
+    /**
+     * Type descriptors of the classes that are on the boot classpath but are not its APIs. They take precedence
+     * over provided and application classes of the same name but are not otherwise available to the application.
+     */
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val hiddenTypeDescriptors: ConfigurableFileCollection
+
+    /**
+     * The artifact that [hiddenTypeDescriptors] are expected to come from. It may not exist.
+     */
+    @get:Internal
+    abstract val expectedHiddenTypeDescriptors: Property<String>
+
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val providedAnimalSnifferSignatures: ConfigurableFileCollection
+
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val providedTypeDescriptors: ConfigurableFileCollection
 
     @get:InputFiles
     @get:PathSensitive(PathSensitivity.RELATIVE)
@@ -151,44 +203,57 @@ abstract class ExpediterTask @Inject constructor(objects: ObjectFactory) : Defau
     @get:Input
     abstract val projectName: Property<String>
 
+    private fun Collection<ClassfileSource>.toProviders(): List<PlatformTypeProvider> = if (isEmpty()) {
+        emptyList()
+    } else {
+        listOf(InMemoryPlatformTypeProvider(ClasspathScanner(this).scan { i, _ -> TypeParsers.typeDescriptor(i) }))
+    }
+
+    private fun ConfigurableFileCollection.animalSnifferProviders() = map { signaturesFile ->
+        signaturesFile.inputStream().buffered().use {
+            InMemoryPlatformTypeProvider(AnimalSnifferParser.parse(it))
+        }
+    }
+
+    private fun ConfigurableFileCollection.typeDescriptorProviders() = map { descriptorFile ->
+        GZIPInputStream(descriptorFile.inputStream().buffered()).use {
+            InMemoryPlatformTypeProvider(TypeDescriptors.deserialize(it).types)
+        }
+    }
+
     @TaskAction
     fun execute() {
-        val providers = mutableListOf<PlatformTypeProvider>()
+        val boot = mutableListOf<PlatformTypeProvider>()
 
         defaultJvmVersion?.let {
             if (inferredJvmVersion.isPresent) {
-                logger.info("No platform APIs specified, using the APIs of Java {}, which the project is compiled for.", it)
+                logger.info("No boot classpath specified, using the APIs of Java {}, which the project is compiled for.", it)
             } else {
-                logger.warn("No platform APIs specified, falling back to the APIs of Java {}, which runs this build.", it)
+                logger.warn("No boot classpath specified, falling back to the APIs of Java {}, which runs this build.", it)
             }
         }
 
         (jvmVersion ?: defaultJvmVersion)?.let {
-            providers.add(cache.get().jvmPlatform(it))
+            boot.add(cache.get().jvmPlatform(it))
         }
 
-        val platformSourcesList = platformSources.get().toSet()
-        val applicationSourcesList = applicationSources.get().toSet()
+        boot.addAll(bootSources.get().toSet().toProviders())
+        boot.addAll(animalSnifferSignatures.animalSnifferProviders())
+        boot.addAll(typeDescriptors.typeDescriptorProviders())
 
-        if (platformSourcesList.isNotEmpty()) {
-            providers.add(
-                InMemoryPlatformTypeProvider(
-                    ClasspathScanner(platformSourcesList).scan { i, _ -> TypeParsers.typeDescriptor(i) }
-                )
+        if (expectedHiddenTypeDescriptors.isPresent && hiddenTypeDescriptors.isEmpty) {
+            logger.warn(
+                "{} is not available, so the libraries that are built into Android, such as commons-codec, are not accounted for. " +
+                    "Use a newer version of Gummy Bears.",
+                expectedHiddenTypeDescriptors.get()
             )
         }
 
-        for (signaturesFile in animalSnifferSignatures) {
-            signaturesFile.inputStream().buffered().use {
-                providers.add(InMemoryPlatformTypeProvider(AnimalSnifferParser.parse(it)))
-            }
-        }
+        val provided = providedSources.get().toSet().toProviders() +
+            providedAnimalSnifferSignatures.animalSnifferProviders() +
+            providedTypeDescriptors.typeDescriptorProviders()
 
-        for (descriptorFile in typeDescriptors) {
-            GZIPInputStream(descriptorFile.inputStream().buffered()).use {
-                providers.add(InMemoryPlatformTypeProvider(TypeDescriptors.deserialize(it).types))
-            }
-        }
+        val applicationSourcesList = applicationSources.get().toSet()
 
         val ignores = ignoreFiles.flatMap { f ->
             f.inputStream().buffered().use { s ->
@@ -204,7 +269,11 @@ abstract class ExpediterTask @Inject constructor(objects: ObjectFactory) : Defau
         val issues = Expediter(
             Ignore.Or(ignore, Ignore.SpecificIssues(ignores)),
             cache.get().resolve(typeSources),
-            PlatformTypeProviderChain(providers),
+            PlatformTypeLayers(
+                boot = PlatformTypeProviderChain(boot),
+                hidden = PlatformTypeProviderChain(hiddenTypeDescriptors.typeDescriptorProviders()),
+                provided = PlatformTypeProviderChain(provided)
+            ),
             roots.selector,
         ).findIssues().sortedWith(IssueOrder.CALLER)
 

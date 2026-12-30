@@ -32,7 +32,9 @@ import com.toasttab.expediter.parser.TypeParsers
 import com.toasttab.expediter.provider.ClasspathApplicationTypesProvider
 import com.toasttab.expediter.provider.InMemoryPlatformTypeProvider
 import com.toasttab.expediter.provider.JvmTypeProvider
+import com.toasttab.expediter.provider.PlatformTypeLayers
 import com.toasttab.expediter.provider.PlatformTypeProvider
+import com.toasttab.expediter.provider.PlatformTypeProviderChain
 import com.toasttab.expediter.roots.RootSelector
 import com.toasttab.expediter.scanner.ClasspathScanner
 import com.toasttab.expediter.types.ClassfileSource
@@ -73,6 +75,12 @@ class CheckCommand : CliktCommand(name = "check") {
     private val ignoresFiles: List<String> by option().multiple()
     private val jvmPlatform: String? by option()
     private val platformDescriptors: String? by option(help = "Gzipped TypeDescriptors proto file")
+    private val providedLibraries: List<String> by option(
+        help = "Library that the runtime environment provides; its classes are not inspected"
+    ).multiple()
+    private val providedDescriptors: List<String> by option(
+        help = "Gzipped TypeDescriptors proto file of libraries that the runtime environment provides"
+    ).multiple()
     private val projectName: String by option().default("project")
 
     private fun ignores() = ignoresFiles.flatMap {
@@ -81,7 +89,7 @@ class CheckCommand : CliktCommand(name = "check") {
         }
     }.toSet()
 
-    private fun platform(): PlatformTypeProvider {
+    private fun boot(): PlatformTypeProvider {
         val jvm = jvmPlatform?.let(String::toInt)
         val platformFile = platformDescriptors?.let(::File)
 
@@ -94,11 +102,27 @@ class CheckCommand : CliktCommand(name = "check") {
         }
     }
 
+    private fun provided(): PlatformTypeProvider {
+        val providers = mutableListOf<PlatformTypeProvider>()
+
+        if (providedLibraries.isNotEmpty()) {
+            val libraries = providedLibraries.map { ClassfileSource(File(it), ClassfileSourceType.EXTERNAL_DEPENDENCY) }
+
+            providers.add(
+                InMemoryPlatformTypeProvider(ClasspathScanner(libraries).scan { stream, _ -> TypeParsers.typeDescriptor(stream) })
+            )
+        }
+
+        providedDescriptors.mapTo(providers) { InMemoryPlatformTypeProvider(readPlatformDescriptors(File(it)).types) }
+
+        return PlatformTypeProviderChain(providers)
+    }
+
     override fun run() {
         val issues = Expediter(
             ignore = Ignore.SpecificIssues(ignores()),
             appTypes = ClasspathApplicationTypesProvider(sources.sources()),
-            platformTypeProvider = platform(),
+            platform = PlatformTypeLayers(boot = boot(), provided = provided()),
             rootSelector = RootSelector.ProjectClasses
         ).findIssues()
 

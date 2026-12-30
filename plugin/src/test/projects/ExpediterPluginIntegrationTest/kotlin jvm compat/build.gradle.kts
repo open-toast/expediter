@@ -26,7 +26,7 @@ repositories {
 expediter {
     failOnIssues = true
 
-    platform {
+    boot {
         jvmVersion = 8
     }
 }

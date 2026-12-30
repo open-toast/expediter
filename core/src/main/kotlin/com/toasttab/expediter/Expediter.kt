@@ -20,6 +20,7 @@ import com.toasttab.expediter.ignore.Ignore
 import com.toasttab.expediter.issue.Issue
 import com.toasttab.expediter.parser.SignatureParser
 import com.toasttab.expediter.provider.ApplicationTypesProvider
+import com.toasttab.expediter.provider.PlatformTypeLayers
 import com.toasttab.expediter.provider.PlatformTypeProvider
 import com.toasttab.expediter.roots.RootSelector
 import com.toasttab.expediter.types.ApplicationType
@@ -42,18 +43,32 @@ import protokt.v1.toasttab.expediter.v1.TypeFlavor
 class Expediter(
     private val ignore: Ignore,
     private val appTypes: ApplicationTypeContainer,
-    private val platformTypeProvider: PlatformTypeProvider,
+    private val platform: PlatformTypeLayers,
     private val rootSelector: RootSelector
 ) {
+    constructor(
+        ignore: Ignore,
+        appTypes: ApplicationTypeContainer,
+        platformTypeProvider: PlatformTypeProvider,
+        rootSelector: RootSelector
+    ) : this(ignore, appTypes, PlatformTypeLayers(platformTypeProvider), rootSelector)
+
     constructor(
         ignore: Ignore,
         appTypes: ApplicationTypesProvider,
         platformTypeProvider: PlatformTypeProvider,
         rootSelector: RootSelector = RootSelector.All
-    ) : this(ignore, ApplicationTypeContainer.create(appTypes.types()), platformTypeProvider, rootSelector)
+    ) : this(ignore, appTypes, PlatformTypeLayers(platformTypeProvider), rootSelector)
+
+    constructor(
+        ignore: Ignore,
+        appTypes: ApplicationTypesProvider,
+        platform: PlatformTypeLayers,
+        rootSelector: RootSelector = RootSelector.All
+    ) : this(ignore, ApplicationTypeContainer.create(appTypes.types()), platform, rootSelector)
 
     private val inspectedTypes: InspectedTypes by lazy {
-        InspectedTypes(appTypes, platformTypeProvider)
+        InspectedTypes(appTypes, platform)
     }
 
     // members of each type indexed by their symbolic references, built on first use

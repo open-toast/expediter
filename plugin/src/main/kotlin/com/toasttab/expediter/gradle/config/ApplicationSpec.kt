@@ -55,10 +55,16 @@ open class ApplicationSpec @Inject constructor(
         return configurations.isEmpty() && sourceSets.isEmpty() && files.isEmpty() && androidSpec == null
     }
 
-    fun orDefaultIfEmpty(): ApplicationSpec {
+    /**
+     * @param withDependencies whether the default application includes the runtime dependencies of the project
+     */
+    fun orDefaultIfEmpty(withDependencies: Boolean = true): ApplicationSpec {
         return if (isEmpty()) {
             objectFactory.newInstance<ApplicationSpec>().apply {
-                configuration("runtimeClasspath")
+                if (withDependencies) {
+                    configuration("runtimeClasspath")
+                }
+
                 sourceSet("main")
             }
         } else {

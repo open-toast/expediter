@@ -16,31 +16,41 @@
 package com.toasttab.expediter.gradle.config
 
 import org.gradle.api.Action
-import org.gradle.api.model.ObjectFactory
-import org.gradle.kotlin.dsl.newInstance
 import javax.inject.Inject
 
+/**
+ * The predecessor of [BootSpec] and [ProvidedSpec], which did not tell the boot classpath from provided libraries.
+ * Everything but [configuration] configures the boot classpath.
+ */
 open class PlatformSpec @Inject constructor(
-    objectFactory: ObjectFactory
+    private val boot: BootSpec
 ) {
-    val animalSnifferConfigurations: MutableList<String> = mutableListOf()
-    val expediterConfigurations: MutableList<String> = mutableListOf()
+    val animalSnifferConfigurations: MutableList<String> get() = boot.animalSnifferConfigurations
+    val expediterConfigurations: MutableList<String> get() = boot.expediterConfigurations
+
+    /**
+     * Configurations, the jars of which are treated as provided.
+     */
     val configurations: MutableList<String> = mutableListOf()
 
-    var jvmVersion: Int? = null
+    var jvmVersion: Int?
+        get() = boot.jvmVersion
+        set(value) {
+            boot.jvmVersion = value
+        }
 
-    val androidSpec: AndroidSpec = objectFactory.newInstance()
+    val androidSpec: AndroidSpec get() = boot.androidSpec
 
     fun android(configure: Action<AndroidSpec>) {
-        configure.execute(androidSpec)
+        boot.android(configure)
     }
 
     fun animalSnifferConfiguration(configuration: String) {
-        animalSnifferConfigurations.add(configuration)
+        boot.animalSnifferConfiguration(configuration)
     }
 
     fun expediterConfiguration(configuration: String) {
-        expediterConfigurations.add(configuration)
+        boot.expediterConfiguration(configuration)
     }
 
     fun configuration(configuration: String) {
