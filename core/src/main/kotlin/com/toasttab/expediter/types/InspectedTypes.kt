@@ -60,25 +60,34 @@ class InspectedTypes(
     private val appTypes: ApplicationTypeContainer,
     private val platformTypeProvider: PlatformTypeProvider
 ) {
-    // Lookups of platform types are cached, including the failed ones, which are recorded as empty optionals.
+    // Lookups are cached, including the failed ones, which are recorded as empty optionals.
     // A missing type is typically referenced many times, and, without this, each reference would query
     // the platform type providers again.
-    private val inspectedCache: ConcurrentMap<String, Optional<Type>> = ConcurrentHashMap(
-        appTypes.appTypes.mapValues { (_, type) -> Optional.of<Type>(type) }
-    )
+    private val inspectedCache: ConcurrentMap<String, Optional<Type>> = ConcurrentHashMap()
 
-    private val hierarchyCache: MutableMap<String, TypeHierarchy> = hashMapOf()
+    // Keyed by type rather than by name, because an application type and the platform type
+    // that shadows it share the same name but have different hierarchies.
+    private val hierarchyCache: MutableMap<Type, TypeHierarchy> = hashMapOf()
 
+    /**
+     * Resolves a type by name the way the runtime does. Platform types take precedence over application types
+     * of the same name, because class loaders delegate to the platform (boot) class loader first. For example,
+     * a copy of `org.json` bundled with an Android application is never loaded; the copy in the Android framework is.
+     */
     private fun lookup(signature: TypeSignature): Type? {
         return if (signature.isArray()) {
             if (signature.primitive || lookup(signature.scalarSignature()) != null) {
-                PlatformType(ArrayDescriptor.create(signature.name))
+                val cached = inspectedCache[signature.name] ?: inspectedCache.computeIfAbsent(signature.name) { name ->
+                    Optional.of(PlatformType(ArrayDescriptor.create(name)))
+                }
+
+                cached.get()
             } else {
                 null
             }
         } else {
             val cached = inspectedCache[signature.scalarName] ?: inspectedCache.computeIfAbsent(signature.scalarName) { name ->
-                Optional.ofNullable(platformTypeProvider.lookupPlatformType(name)?.let(::PlatformType))
+                Optional.ofNullable(platformTypeProvider.lookupPlatformType(name)?.let(::PlatformType) ?: appTypes.appTypes[name])
             }
 
             cached.orElse(null)
@@ -86,11 +95,12 @@ class InspectedTypes(
     }
 
     /**
-     * @param descendants names of the types whose hierarchies are being computed further up the call stack,
-     * i.e. the subtypes through which [type] was reached; used to detect circular hierarchies
+     * @param descendants the types whose hierarchies are being computed further up the call stack,
+     * i.e. the subtypes through which [type] was reached; used to detect circular hierarchies. These are types
+     * and not names, because an application type and the platform type that shadows it share the same name.
      */
-    private fun hierarchy(type: Type, descendants: Set<String> = emptySet()): TypeHierarchy {
-        val cached = hierarchyCache[type.name]
+    private fun hierarchy(type: Type, descendants: Set<Type> = emptySet()): TypeHierarchy {
+        val cached = hierarchyCache[type]
 
         if (cached == null) {
             val superTypes = mutableSetOf<OptionalType>()
@@ -99,7 +109,7 @@ class InspectedTypes(
             type.descriptor.superName?.let { superTypeNames.add(it) }
             superTypeNames.addAll(type.descriptor.interfaces)
 
-            val visited = descendants + type.name
+            val visited = descendants + type
 
             for (superName in superTypeNames) {
                 val signature = SignatureParser.parseInternalType(superName)
@@ -107,7 +117,7 @@ class InspectedTypes(
 
                 if (superType == null) {
                     superTypes.add(OptionalType.MissingType(signature.name))
-                } else if (superType.name in visited) {
+                } else if (superType in visited) {
                     // the supertype is (indirectly) a subtype of this type; do not recurse into it
                     superTypes.add(OptionalType.CircularType(superType.name))
                 } else {
@@ -118,7 +128,7 @@ class InspectedTypes(
             }
 
             return TypeHierarchy(type, superTypes).also {
-                hierarchyCache[type.name] = it
+                hierarchyCache[type] = it
             }
         } else {
             return cached
