@@ -151,6 +151,23 @@ class ExpediterPluginIntegrationTest {
     }
 
     @ParameterizedWithGradleVersions
+    fun `provided classes`(project: TestProject) {
+        project.build("check")
+
+        fun report(check: String) = IssueReport.fromJson(project.dir.resolve("build/expediter-$check.json").readText()).issues
+
+        expectThat(report("missing")).containsExactlyInAnyOrder(Issue.MissingType("test/Caller", "org/json/JSONObject"))
+
+        // provided classes can come from jars, type descriptors, or animal sniffer signatures
+        expectThat(report("jars")).isEmpty()
+        expectThat(report("descriptors")).isEmpty()
+        expectThat(report("signatures")).isEmpty()
+
+        // jars can also be a part of the boot classpath
+        expectThat(report("bootJars")).isEmpty()
+    }
+
+    @ParameterizedWithGradleVersions
     fun `legacy platform of jars only`(project: TestProject) {
         project.build("check")
 
@@ -382,7 +399,7 @@ class ExpediterPluginIntegrationTest {
 
     @ParameterizedWithGradleVersions(versions = [GradleVersion("9.3.0")])
     fun `android lib agp9`(project: TestProject) {
-        project.buildAndFail("check")
+        project.buildAndFail("check", "--continue")
 
         val report = IssueReport.fromJson(project.dir.resolve("build/expediter.json").readText())
 
@@ -391,6 +408,11 @@ class ExpediterPluginIntegrationTest {
         )
 
         expectThat(report.issues).filterIsInstance<Issue.DuplicateType>().isEmpty()
+
+        // with provided dependencies, only the classes of the variant itself are inspected
+        val sourcesOnly = IssueReport.fromJson(project.dir.resolve("build/expediter-sourcesOnly.json").readText())
+
+        expectThat(sourcesOnly.issues).isEmpty()
     }
 
     @ParameterizedWithGradleVersions(

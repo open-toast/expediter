@@ -34,6 +34,24 @@ expediter {
             sdk = 21
         }
     }
+
+    check("sourcesOnly") {
+        application {
+            android {
+                variant("debug")
+            }
+        }
+
+        boot {
+            android {
+                sdk = 21
+            }
+        }
+
+        provided {
+            dependencies()
+        }
+    }
 }
 
 android {

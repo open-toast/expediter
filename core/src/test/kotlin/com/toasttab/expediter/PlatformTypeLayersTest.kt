@@ -17,6 +17,7 @@ package com.toasttab.expediter
 
 import com.toasttab.expediter.ignore.Ignore
 import com.toasttab.expediter.issue.Issue
+import com.toasttab.expediter.provider.ApplicationTypesProvider
 import com.toasttab.expediter.provider.InMemoryPlatformTypeProvider
 import com.toasttab.expediter.provider.PlatformTypeLayers
 import com.toasttab.expediter.roots.RootSelector
@@ -207,5 +208,23 @@ class PlatformTypeLayersTest {
         ).findIssues()
 
         expectThat(issues).isEmpty()
+    }
+
+    @Test
+    fun `application types can come from a provider`() {
+        val newMethod = call("javax/servlet/Servlet", "addedInNewerVersion")
+
+        val issues = Expediter(
+            Ignore.NOTHING,
+            object : ApplicationTypesProvider {
+                override fun types() = listOf(appType(descriptor("app/Caller", "java/lang/Object"), newMethod))
+            },
+            PlatformTypeLayers(
+                boot = InMemoryPlatformTypeProvider(listOf(objectDescriptor)),
+                provided = InMemoryPlatformTypeProvider(listOf(descriptor("javax/servlet/Servlet", "java/lang/Object", "old")))
+            )
+        ).findIssues()
+
+        expectThat(issues).containsExactly(Issue.MissingMember("app/Caller", newMethod))
     }
 }

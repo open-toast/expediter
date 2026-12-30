@@ -146,13 +146,7 @@ class InspectedTypes(
      * Descriptors of boot types are not necessarily self-contained, so, if the supertype is not on the boot classpath,
      * it is resolved like any other type.
      */
-    private fun lookupFromBoot(signature: TypeSignature): Type? {
-        return if (signature.isArray()) {
-            lookup(signature)
-        } else {
-            lookupBoot(signature.scalarName)?.type ?: lookup(signature)
-        }
-    }
+    private fun lookupFromBoot(signature: TypeSignature) = lookupBoot(signature.scalarName)?.type ?: lookup(signature)
 
     /**
      * @param descendants the types whose hierarchies are being computed further up the call stack,
