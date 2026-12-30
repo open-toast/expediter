@@ -125,6 +125,8 @@ class Expediter(
             }
         }
 
+        issues.addAll(findSupertypeKindIssues(appType))
+
         val missingTypes = hashSetOf<String>()
 
         for (refType in appType.referencedTypes) {
@@ -157,6 +159,30 @@ class Expediter(
             }
         }
     }
+
+    /**
+     * A class file names exactly one superclass, which must be a class, and a list of superinterfaces,
+     * which must be interfaces; otherwise loading the type fails with an `IncompatibleClassChangeError`.
+     */
+    private fun findSupertypeKindIssues(appType: ApplicationType): List<Issue> {
+        val issues = mutableListOf<Issue>()
+
+        appType.descriptor.superName?.let { superName ->
+            if (flavor(superName) == TypeFlavor.INTERFACE) {
+                issues.add(Issue.ApplicationSuperclassIsInterface(appType.name, superName))
+            }
+        }
+
+        for (superInterface in appType.descriptor.interfaces) {
+            if (flavor(superInterface) == TypeFlavor.CLASS) {
+                issues.add(Issue.ApplicationSuperInterfaceIsClass(appType.name, superInterface))
+            }
+        }
+
+        return issues
+    }
+
+    private fun flavor(type: String) = (inspectedTypes.resolveHierarchy(type) as? ResolvedTypeHierarchy)?.type?.descriptor?.flavor
 
     fun findIssues(): Set<Issue> {
         return (
@@ -212,6 +238,12 @@ class Expediter(
                         Issue.InterfaceCallToClass(type.name, resolvedAccess)
                     } else if (access.accessType == MethodAccessType.VIRTUAL && chain.type.descriptor.flavor == TypeFlavor.INTERFACE) {
                         Issue.VirtualCallToInterface(type.name, resolvedAccess)
+                    } else if (access.isStaticOrSpecialMethodAccess() && chain.type.descriptor.flavor == TypeFlavor.CLASS && type.interfaceMethodOwners.contains(access.targetType)) {
+                        // invokestatic or invokespecial via an interface method reference to what is now a class
+                        Issue.InterfaceCallToClass(type.name, resolvedAccess)
+                    } else if (access.isStaticOrSpecialMethodAccess() && chain.type.descriptor.flavor == TypeFlavor.INTERFACE && type.classMethodOwners.contains(access.targetType)) {
+                        // invokestatic or invokespecial via a class method reference to what is now an interface
+                        Issue.VirtualCallToInterface(type.name, resolvedAccess)
                     } else if (access.accessType == MethodAccessType.SPECIAL && !access.ref.isConstructor() && hierarchy is ResolvedTypeHierarchy.CompleteTypeHierarchy && !hierarchy.allTypes.contains(chain.type)) {
                         Issue.SpecialCallOutOfHierarchy(type.name, resolvedAccess)
                     } else if (!AccessCheck.allowedAccess(hierarchy, chain, member.member, member.declaringType)) {
@@ -224,6 +256,8 @@ class Expediter(
         }
     }
 }
+private fun MemberAccess.isStaticOrSpecialMethodAccess() = accessType == MethodAccessType.STATIC || accessType == MethodAccessType.SPECIAL
+
 private class MemberWithDeclaringType(
     val member: MemberDescriptor,
     val declaringType: Type

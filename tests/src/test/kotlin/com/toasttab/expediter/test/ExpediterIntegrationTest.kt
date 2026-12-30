@@ -197,6 +197,26 @@ class ExpediterIntegrationTest {
                 )
             ),
 
+            Issue.VirtualCallToInterface(
+                "com/toasttab/expediter/test/caller/TypeConversionCaller",
+                MemberAccess.MethodAccess(
+                    "com/toasttab/expediter/test/ClassToInterface",
+                    "com/toasttab/expediter/test/ClassToInterface",
+                    MemberSymbolicReference("formerlyClassStaticMethod", "()V"),
+                    MethodAccessType.STATIC
+                )
+            ),
+
+            Issue.InterfaceCallToClass(
+                "com/toasttab/expediter/test/caller/TypeConversionCaller",
+                MemberAccess.MethodAccess(
+                    "com/toasttab/expediter/test/InterfaceToClass",
+                    "com/toasttab/expediter/test/InterfaceToClass",
+                    MemberSymbolicReference("formerlyInterfaceStaticMethod", "()V"),
+                    MethodAccessType.STATIC
+                )
+            ),
+
             Issue.InterfaceCallToClass(
                 "com/toasttab/expediter/test/caller/TypeConversionCaller",
                 MemberAccess.MethodAccess(
@@ -205,6 +225,27 @@ class ExpediterIntegrationTest {
                     MemberSymbolicReference("formerlyInterfaceMethod", "()V"),
                     MethodAccessType.INTERFACE
                 )
+            ),
+
+            Issue.ApplicationSuperclassIsInterface(
+                "com/toasttab/expediter/test/caller/ExtendsClassConvertedToInterface",
+                "com/toasttab/expediter/test/ClassToInterface"
+            ),
+
+            // the implicit call to the constructor of the former superclass
+            Issue.MissingMember(
+                "com/toasttab/expediter/test/caller/ExtendsClassConvertedToInterface",
+                MemberAccess.MethodAccess(
+                    "com/toasttab/expediter/test/ClassToInterface",
+                    null,
+                    MemberSymbolicReference("<init>", "()V"),
+                    MethodAccessType.SPECIAL
+                )
+            ),
+
+            Issue.ApplicationSuperInterfaceIsClass(
+                "com/toasttab/expediter/test/caller/ImplementsInterfaceConvertedToClass",
+                "com/toasttab/expediter/test/InterfaceToClass"
             ),
 
             Issue.MissingApplicationSuperType(

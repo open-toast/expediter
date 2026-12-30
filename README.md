@@ -14,11 +14,12 @@ This project is under active development. All API contracts are subject to chang
 ## Background
 
 A typical Java-based application, server-side or Android, is composed of application code and a bunch of interdependent
-libraries. One day, you bump the version of library libX in your application, which transitively bumps the version 
-of library libY. This new version of libY changes the signature of a method which another library, libZ, happens 
-to be using. In the ideal world, this would never happen, because you are enforcing version ranges, and everyone
-is using semver correctly. But in the real world, you have a runtime error on your hands and you won't catch it until 
-you exercise a specific code path in production or - hopefully - tests.
+libraries. One day, you bump the version of library `libX` in your application, which transitively bumps the version 
+of library `libY`. This new version of `libY` changes the signature of a method which another library, `libZ`, happens 
+to be using. 
+
+In the ideal world, this would never happen, because you are enforcing version ranges, and every library vendor is using semver correctly. But in the real world, you have a runtime error on your hands and you won't catch it until 
+you exercise a specific code path in production or, hopefully, tests.
 
 This tool can detect certain binary incompatibilities at build time. Specifically, it will report
 

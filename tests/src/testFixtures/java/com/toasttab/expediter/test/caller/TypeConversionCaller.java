@@ -26,4 +26,12 @@ public class TypeConversionCaller {
     void callClassConvertedToInterface(ClassToInterface o) {
         o.formerlyClassMethod();
     }
+
+    void callStaticMethodOfInterfaceConvertedToClass() {
+        InterfaceToClass.formerlyInterfaceStaticMethod();
+    }
+
+    void callStaticMethodOfClassConvertedToInterface() {
+        ClassToInterface.formerlyClassStaticMethod();
+    }
 }
