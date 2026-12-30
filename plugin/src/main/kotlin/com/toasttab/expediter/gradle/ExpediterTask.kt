@@ -244,7 +244,7 @@ abstract class ExpediterTask @Inject constructor(objects: ObjectFactory) : Defau
         if (expectedHiddenTypeDescriptors.isPresent && hiddenTypeDescriptors.isEmpty) {
             logger.warn(
                 "{} is not available, so the libraries that are built into Android, such as commons-codec, are not accounted for. " +
-                    "Use a newer version of Gummy Bears.",
+                    "Use Gummy Bears 0.18.1 or later.",
                 expectedHiddenTypeDescriptors.get()
             )
         }

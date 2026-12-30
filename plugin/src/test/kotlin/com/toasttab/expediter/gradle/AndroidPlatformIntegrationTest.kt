@@ -25,7 +25,6 @@ import com.toasttab.gradle.testkit.ParameterizedWithGradleVersions
 import com.toasttab.gradle.testkit.Property
 import com.toasttab.gradle.testkit.TestKit
 import com.toasttab.gradle.testkit.TestProject
-import org.junit.jupiter.api.Disabled
 import strikt.api.expectThat
 import strikt.assertions.contains
 import strikt.assertions.containsExactlyInAnyOrder
@@ -91,7 +90,6 @@ class AndroidPlatformIntegrationTest {
         expectThat(report("explicit")).containsExactlyInAnyOrder(*withoutCoreLibraryDesugaring)
     }
 
-    @Disabled("requires a version of Gummy Bears that describes the libraries built into Android, see open-toast/gummy-bears#277")
     @ParameterizedWithGradleVersions
     fun `built-in libraries`(project: TestProject) {
         val result = project.build("check")

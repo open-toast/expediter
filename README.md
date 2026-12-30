@@ -251,7 +251,7 @@ The `android` shorthand accounts for that. Some of these libraries are not APIs:
 and are gone from it in API 28. Such classes take precedence over the bundled classes of the same name,
 but they do not make a reference to a class that the application does not bundle valid.
 
-The hidden classes are described by newer versions of Gummy Bears. With a `gummyBearsVersion` that does not describe them,
+The hidden classes are described by Gummy Bears 0.18.1 and later. With an older `gummyBearsVersion`,
 they are not accounted for, and a warning is logged.
 
 From API 28, commons-codec and the Apache HTTP client are in the `org.apache.http.legacy` library, which is only available
