@@ -259,7 +259,7 @@ class ExpediterPluginIntegrationTest {
         )
 
         // protokt no longer reaches the unsafe memory access of protobuf-java
-        expectThat(report.issues.filter { it.caller?.startsWith("com/google/protobuf/") == true }).isEmpty()
+        expectThat(report.issues.mapNotNull { it.caller }.filter { it.startsWith("com/google/protobuf/") }).isEmpty()
     }
 
     @ParameterizedWithGradleVersions
