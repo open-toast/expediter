@@ -18,10 +18,12 @@ package com.toasttab.expediter.gradle.service
 import com.toasttab.expediter.provider.JvmTypeProvider
 import com.toasttab.expediter.provider.PlatformTypeProvider
 import com.toasttab.expediter.scanner.IndexedClassfileSource
+import com.toasttab.expediter.scanner.PersistentTypeCache
 import com.toasttab.expediter.scanner.defaultParallelism
 import com.toasttab.expediter.scanner.mapInParallel
 import com.toasttab.expediter.types.ApplicationTypeContainer
 import com.toasttab.expediter.types.ClassfileSource
+import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.provider.Property
 import org.gradle.api.services.BuildService
 import org.gradle.api.services.BuildServiceParameters
@@ -39,7 +41,7 @@ private value class Classpath(val sources: List<ClassfileSource>)
  * Types are cached per source, i.e. per jar or class directory, so that a class of a source that is shared by multiple
  * tasks, like a common library on the runtime classpaths of many subprojects, is only parsed once per build,
  * even if the classpaths are otherwise different. Classes are parsed when a check first needs them, so the classes
- * that no check reaches are never parsed. The source type is part of the key, because it is recorded
+ * that no check reaches are never parsed. The parsed classes of dependencies are also kept on disk between builds. The source type is part of the key, because it is recorded
  * in the parsed types and determines whether they are roots.
  *
  * On top of that, whole containers are cached per list of sources, which lets multiple checks
@@ -53,7 +55,14 @@ abstract class ApplicationTypeCache : BuildService<ApplicationTypeCache.Paramete
          * The number of threads that parse the sources of a classpath.
          */
         val parallelism: Property<Int>
+
+        /**
+         * The directory that keeps the parsed classes of dependencies between builds. They are not kept if it is not set.
+         */
+        val cacheDir: DirectoryProperty
     }
+
+    private val persistentCache by lazy { parameters.cacheDir.orNull?.let { PersistentTypeCache(it.asFile) } }
 
     /**
      * The number of threads that parse sources and inspect types.
@@ -74,6 +83,11 @@ abstract class ApplicationTypeCache : BuildService<ApplicationTypeCache.Paramete
     }
 
     override fun close() {
+        persistentCache?.let { cache ->
+            sources.values.toList().mapInParallel(parallelism) { it.save() }
+            cache.cleanup()
+        }
+
         for (provider in jvmPlatforms.values) {
             provider.close()
         }
@@ -83,5 +97,5 @@ abstract class ApplicationTypeCache : BuildService<ApplicationTypeCache.Paramete
         ApplicationTypeContainer.lazy(classpath.sources.mapInParallel(parallelism, ::indexed))
     }
 
-    private fun indexed(source: ClassfileSource) = sources.computeIfAbsent(source, ::IndexedClassfileSource)
+    private fun indexed(source: ClassfileSource) = sources.computeIfAbsent(source) { IndexedClassfileSource(it, persistentCache) }
 }

@@ -24,6 +24,7 @@ import org.gradle.kotlin.dsl.register
 import org.gradle.kotlin.dsl.registerIfAbsent
 import org.gradle.kotlin.dsl.withType
 import org.gradle.language.base.plugins.LifecycleBasePlugin
+import java.io.File
 
 class ExpediterPlugin : Plugin<Project> {
     override fun apply(project: Project) {
@@ -33,6 +34,13 @@ class ExpediterPlugin : Plugin<Project> {
                 project.providers.gradleProperty(PARALLELISM_PROPERTY).map(String::toInt)
                     .orElse(project.gradle.startParameter.maxWorkerCount)
             )
+
+            if (project.providers.gradleProperty(CACHE_PROPERTY).map(String::toBoolean).getOrElse(true)) {
+                parameters.cacheDir.set(
+                    project.providers.gradleProperty(CACHE_DIR_PROPERTY).map(::File)
+                        .getOrElse(File(project.gradle.gradleUserHomeDir, "caches/expediter"))
+                )
+            }
         }
         project.extensions.create<ExpediterExtension>("expediter", cache)
 
@@ -55,5 +63,16 @@ class ExpediterPlugin : Plugin<Project> {
          * It defaults to the maximum number of Gradle workers.
          */
         const val PARALLELISM_PROPERTY = "expediter.parallelism"
+
+        /**
+         * The Gradle property that turns off the cache of parsed dependencies when set to `false`.
+         */
+        const val CACHE_PROPERTY = "expediter.cache"
+
+        /**
+         * The Gradle property that sets the directory of the cache of parsed dependencies.
+         * It defaults to `caches/expediter` in the Gradle user home.
+         */
+        const val CACHE_DIR_PROPERTY = "expediter.cache.dir"
     }
 }

@@ -39,6 +39,7 @@ import com.toasttab.expediter.provider.PlatformTypeProvider
 import com.toasttab.expediter.provider.PlatformTypeProviderChain
 import com.toasttab.expediter.roots.RootSelector
 import com.toasttab.expediter.scanner.ClasspathScanner
+import com.toasttab.expediter.scanner.PersistentTypeCache
 import com.toasttab.expediter.scanner.defaultParallelism
 import com.toasttab.expediter.types.ApplicationTypeContainer
 import com.toasttab.expediter.types.ClassfileSource
@@ -106,6 +107,10 @@ class CheckCommand : CliktCommand(name = "check") {
         help = "Number of threads that parse class files and inspect types, the number of available processors by default"
     ).int().default(defaultParallelism())
 
+    private val cacheDir: String? by option(
+        help = "Directory that keeps the parsed classes of libraries between runs; they are parsed again every time by default"
+    )
+
     private fun ignores() = ignoresFiles.flatMap {
         File(it).inputStream().use {
             IssueReport.fromJson(it).issues
@@ -146,12 +151,20 @@ class CheckCommand : CliktCommand(name = "check") {
         PlatformTypeProviderChain(libraries(providedLibraries) + descriptors(providedDescriptors))
 
     override fun run() {
+        val cache = cacheDir?.let { PersistentTypeCache(File(it)) }
+        val appTypes = ApplicationTypeContainer.lazy(sources.sources(), parallelism, cache)
+
         val issues = Expediter(
             ignore = Ignore.SpecificIssues(ignores()),
-            appTypes = ApplicationTypeContainer.lazy(sources.sources(), parallelism),
+            appTypes = appTypes,
             platform = PlatformTypeLayers(boot = boot(), provided = provided()),
             rootSelector = RootSelector.ProjectClasses
         ).findIssues(parallelism)
+
+        if (cache != null) {
+            appTypes.save(parallelism)
+            cache.cleanup()
+        }
 
         val issueReport = IssueReport(
             projectName,

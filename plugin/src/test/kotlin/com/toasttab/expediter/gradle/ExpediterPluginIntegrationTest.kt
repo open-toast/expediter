@@ -30,6 +30,8 @@ import strikt.assertions.contains
 import strikt.assertions.containsExactlyInAnyOrder
 import strikt.assertions.filterIsInstance
 import strikt.assertions.isEmpty
+import strikt.assertions.isEqualTo
+import strikt.assertions.isNotEmpty
 import kotlin.io.path.readText
 
 // The Kotlin Gradle plugin only supports a bounded range of Gradle versions, so each
@@ -334,9 +336,18 @@ class ExpediterPluginIntegrationTest {
 
     @ParameterizedWithGradleVersions
     fun `cross library`(project: TestProject) {
-        project.buildAndFail("check", "-Pexpediter.parallelism=2")
+        val cache = project.dir.resolve("build/expediter-cache").toFile()
+
+        project.buildAndFail("check", "-Pexpediter.parallelism=2", "-Pexpediter.cache.dir=$cache")
 
         val report = IssueReport.fromJson(project.dir.resolve("build/expediter.json").readText())
+
+        // the parsed dependencies are kept between builds and yield the same report when read back
+        expectThat(cache.list().orEmpty().toList()).isNotEmpty()
+
+        project.buildAndFail("check", "--rerun-tasks", "-Pexpediter.cache.dir=$cache")
+
+        expectThat(IssueReport.fromJson(project.dir.resolve("build/expediter.json").readText()).issues.toSet()).isEqualTo(report.issues.toSet())
 
         expectThat(report.issues).contains(
             Issue.MissingMember(

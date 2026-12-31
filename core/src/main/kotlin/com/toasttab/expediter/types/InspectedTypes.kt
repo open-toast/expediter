@@ -22,6 +22,7 @@ import com.toasttab.expediter.provider.PlatformTypeLayers
 import com.toasttab.expediter.provider.PlatformTypeProvider
 import com.toasttab.expediter.roots.RootSelector
 import com.toasttab.expediter.scanner.IndexedClassfileSource
+import com.toasttab.expediter.scanner.PersistentTypeCache
 import com.toasttab.expediter.scanner.defaultParallelism
 import com.toasttab.expediter.scanner.mapInParallel
 import java.util.Optional
@@ -37,9 +38,17 @@ import java.util.concurrent.ConcurrentMap
 class ApplicationTypeContainer private constructor(
     private val parsed: Map<String, ApplicationType>?,
     private val owners: Map<String, IndexedClassfileSource>,
+    private val sources: List<IndexedClassfileSource>,
     val duplicates: List<Issue.DuplicateType>
 ) {
-    constructor(appTypes: Map<String, ApplicationType>, duplicates: List<Issue.DuplicateType>) : this(appTypes, emptyMap(), duplicates)
+    constructor(appTypes: Map<String, ApplicationType>, duplicates: List<Issue.DuplicateType>) : this(appTypes, emptyMap(), emptyList(), duplicates)
+
+    /**
+     * Writes the types that were parsed so far to the persistent caches of the sources that have one.
+     */
+    fun save(parallelism: Int = defaultParallelism()) {
+        sources.mapInParallel(parallelism) { it.save() }
+    }
 
     /**
      * The names of the application types.
@@ -119,15 +128,15 @@ class ApplicationTypeContainer private constructor(
                 }
             }
 
-            return ApplicationTypeContainer(null, owners, duplicates.toIssues())
+            return ApplicationTypeContainer(null, owners, sources, duplicates.toIssues())
         }
 
         /**
          * Indexes the sources on up to [parallelism] threads and creates a container,
          * the types of which are parsed when they are first looked up.
          */
-        fun lazy(sources: Iterable<ClassfileSource>, parallelism: Int = defaultParallelism()): ApplicationTypeContainer =
-            lazy(sources.toList().mapInParallel(parallelism, ::IndexedClassfileSource))
+        fun lazy(sources: Iterable<ClassfileSource>, parallelism: Int = defaultParallelism(), cache: PersistentTypeCache? = null): ApplicationTypeContainer =
+            lazy(sources.toList().mapInParallel(parallelism) { IndexedClassfileSource(it, cache) })
 
         private fun Map<String, List<ClassfileSource>>.toIssues() = map { (name, sources) ->
             // the first occurrence, which is the one that is used, is listed second
