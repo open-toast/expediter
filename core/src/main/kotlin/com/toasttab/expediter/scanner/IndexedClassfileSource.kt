@@ -20,6 +20,7 @@ import com.toasttab.expediter.types.ApplicationType
 import com.toasttab.expediter.types.ClassfileSource
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.zip.ZipFile
 
 /**
@@ -33,8 +34,23 @@ import java.util.zip.ZipFile
  *
  * A source can be shared by multiple threads and classpaths; each class file is parsed at most once.
  */
-class IndexedClassfileSource(val source: ClassfileSource) {
+class IndexedClassfileSource @JvmOverloads constructor(
+    val source: ClassfileSource,
+    /**
+     * Where the parsed types are kept between runs, if anywhere. The types that earlier runs parsed are read
+     * from the cache the first time a type of this source is needed, and [save] writes them back.
+     */
+    private val cache: PersistentTypeCache? = null
+) {
     private val parsed = ConcurrentHashMap<String, ApplicationType?>()
+
+    // whether types were parsed that are not in the cache
+    private val dirty = AtomicBoolean()
+
+    private val cached: Unit by lazy {
+        cache?.read(source)?.forEach { parsed.putIfAbsent(it.name, it) }
+        Unit
+    }
 
     // class files of a class directory by the names of their types; null for archives
     private val files: Map<String, File>?
@@ -68,8 +84,14 @@ class IndexedClassfileSource(val source: ClassfileSource) {
                 // aars and files that have no classes
                 files = null
 
-                for (type in ClasspathScanner(listOf(source), parallelism = 1).scan(TypeParsers::applicationType)) {
-                    parsed.putIfAbsent(type.name, type)
+                cached
+
+                if (parsed.isEmpty()) {
+                    for (type in ClasspathScanner(listOf(source), parallelism = 1).scan(TypeParsers::applicationType)) {
+                        parsed.putIfAbsent(type.name, type)
+                    }
+
+                    dirty.set(parsed.isNotEmpty())
                 }
 
                 names = LinkedHashSet(parsed.keys)
@@ -84,6 +106,8 @@ class IndexedClassfileSource(val source: ClassfileSource) {
             throw RuntimeException("could not parse $name$CLASS_SUFFIX", e)
         }
 
+        dirty.set(true)
+
         // a class file that is not where a class loader looks for its type
         return type.takeIf { it.name == name }
     }
@@ -93,6 +117,12 @@ class IndexedClassfileSource(val source: ClassfileSource) {
      * does not have are ignored.
      */
     fun load(names: Collection<String>) {
+        if (names.none { it in this.names && !parsed.containsKey(it) }) {
+            return
+        }
+
+        cached
+
         val missing = names.filter { it in this.names && !parsed.containsKey(it) }
 
         if (missing.isEmpty()) {
@@ -123,6 +153,15 @@ class IndexedClassfileSource(val source: ClassfileSource) {
         return parsed[name] ?: run {
             load(listOf(name))
             parsed[name]
+        }
+    }
+
+    /**
+     * Writes the parsed types to the cache, if there is one and if any type was parsed since they were read from it.
+     */
+    fun save() {
+        if (cache != null && dirty.compareAndSet(true, false)) {
+            cache.write(source, parsed.values.filterNotNull())
         }
     }
 
