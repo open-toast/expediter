@@ -25,7 +25,12 @@ import java.util.zip.ZipInputStream
 class ClasspathScanner(
     private val elements: Iterable<ClassfileSource>
 ) {
-    fun <T> scan(parse: (stream: InputStream, source: ClassfileSource) -> T): List<T> = elements.flatMap { types(it, parse) }
+    /**
+     * Parses the class files of each element. The elements are scanned in parallel, so [parse] must be safe to call
+     * from multiple threads. The results are in the order of the elements.
+     */
+    fun <T> scan(parse: (stream: InputStream, source: ClassfileSource) -> T): List<T> =
+        elements.toList().mapInParallel { types(it, parse) }.flatten()
 
     private fun isClassFile(name: String) = name.endsWith(".class") &&
         !name.startsWith("META-INF/versions") && // mrjars not supported yet

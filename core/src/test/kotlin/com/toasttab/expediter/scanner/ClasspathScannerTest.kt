@@ -24,6 +24,7 @@ import strikt.api.expectThrows
 import strikt.assertions.containsExactlyInAnyOrder
 import strikt.assertions.endsWith
 import strikt.assertions.isEmpty
+import strikt.assertions.isEqualTo
 import strikt.assertions.isNotNull
 import strikt.assertions.message
 import strikt.assertions.startsWith
@@ -106,6 +107,41 @@ class ClasspathScannerTest {
                 }
             }.message.isNotNull().startsWith("could not parse ").endsWith(".class")
         }
+    }
+
+    @Test
+    fun `scans multiple sources in their order`() {
+        val sources = (1..50).map { i ->
+            val jar = File(dir, "lib$i.jar")
+
+            JarOutputStream(jar.outputStream(), Manifest()).use {
+                it.putNextEntry(ZipEntry("com/foo/A$i.class"))
+                it.write("A$i".toByteArray())
+                it.closeEntry()
+            }
+
+            ClassfileSource(jar, ClassfileSourceType.UNKNOWN)
+        }
+
+        val scanned = ClasspathScanner(sources).scan { stream, _ -> stream.readBytes().decodeToString() }
+
+        expectThat(scanned).isEqualTo((1..50).map { "A$it" })
+    }
+
+    @Test
+    fun `parsing failures of one of multiple sources name the offending class file`() {
+        val sources = (1..10).map { i ->
+            val jar = File(dir, "lib$i.jar")
+            jar.outputStream().use(::writeJar)
+
+            ClassfileSource(jar, ClassfileSourceType.UNKNOWN)
+        }
+
+        expectThrows<RuntimeException> {
+            ClasspathScanner(sources).scan<String> { _, source ->
+                if (source.file.name == "lib7.jar") throw IllegalStateException("malformed class") else ""
+            }
+        }.message.isNotNull().startsWith("could not parse ").endsWith(".class")
     }
 
     @Test

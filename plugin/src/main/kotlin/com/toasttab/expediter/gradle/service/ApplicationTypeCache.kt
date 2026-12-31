@@ -18,6 +18,7 @@ package com.toasttab.expediter.gradle.service
 import com.toasttab.expediter.provider.ClasspathApplicationTypesProvider
 import com.toasttab.expediter.provider.JvmTypeProvider
 import com.toasttab.expediter.provider.PlatformTypeProvider
+import com.toasttab.expediter.scanner.mapInParallel
 import com.toasttab.expediter.types.ApplicationType
 import com.toasttab.expediter.types.ApplicationTypeContainer
 import com.toasttab.expediter.types.ClassfileSource
@@ -63,7 +64,8 @@ abstract class ApplicationTypeCache : BuildService<BuildServiceParameters.None>,
     }
 
     fun resolve(files: Iterable<ClassfileSource>): ApplicationTypeContainer = containers.computeIfAbsent(Classpath(files.toList())) { classpath ->
-        ApplicationTypeContainer.create(classpath.sources.flatMap(::types))
+        // sources are parsed in parallel; each one is still parsed at most once
+        ApplicationTypeContainer.create(classpath.sources.mapInParallel(::types).flatten())
     }
 
     private fun types(source: ClassfileSource) = types.computeIfAbsent(source) {
