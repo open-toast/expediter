@@ -59,6 +59,45 @@ private class ApplicationTypeParser(private val source: ClassfileSource) : Class
 
     fun get() = ApplicationType((cv as TypeDescriptorParser).get(), refs, referencedTypes, source, interfaceMethodOwners, classMethodOwners)
 
+    // The same descriptors and type names are referenced over and over within a class, e.g. by every call of a method.
+    // Each of them is only parsed the first time it is seen.
+    private val seenDescriptors: MutableSet<String> = hashSetOf()
+    private val seenInternalTypes: MutableSet<String> = hashSetOf()
+
+    private fun referenceMethodDescriptor(descriptor: String) {
+        if (seenDescriptors.add(descriptor)) {
+            referencedTypes.addAll(SignatureParser.parseMethod(descriptor).referencedTypes())
+        }
+    }
+
+    private fun referenceTypeDescriptor(descriptor: String) {
+        if (seenDescriptors.add(descriptor)) {
+            referencedTypes.addAll(SignatureParser.parseType(descriptor).referencedTypes())
+        }
+    }
+
+    /**
+     * References a type by its internal name, which is an array descriptor for arrays, e.g. when a method is invoked
+     * on an array, as in `Foo[].clone()`, in which case the referenced type is the element type.
+     */
+    private fun referenceInternalType(type: String) {
+        if (seenInternalTypes.add(type)) {
+            if (type.startsWith('[')) {
+                referencedTypes.addAll(SignatureParser.parseInternalType(type).referencedTypes())
+            } else {
+                referencedTypes.add(type)
+            }
+        }
+    }
+
+    private fun referenceType(type: Type) {
+        if (type.sort == Type.METHOD) {
+            referenceMethodDescriptor(type.descriptor)
+        } else {
+            referenceTypeDescriptor(type.descriptor)
+        }
+    }
+
     override fun visitField(
         access: Int,
         name: String,
@@ -66,7 +105,7 @@ private class ApplicationTypeParser(private val source: ClassfileSource) : Class
         signature: String?,
         value: Any?
     ): FieldVisitor? {
-        referencedTypes.addAll(SignatureParser.parseType(descriptor).referencedTypes())
+        referenceTypeDescriptor(descriptor)
 
         return super.visitField(access, name, descriptor, signature, value)
     }
@@ -80,7 +119,7 @@ private class ApplicationTypeParser(private val source: ClassfileSource) : Class
     ): MethodVisitor {
         super.visitMethod(access, name, descriptor, signature, exceptions)
 
-        referencedTypes.addAll(SignatureParser.parseMethod(descriptor).referencedTypes())
+        referenceMethodDescriptor(descriptor)
 
         return object : MethodVisitor(ASM9) {
             override fun visitMethodInsn(
@@ -107,17 +146,9 @@ private class ApplicationTypeParser(private val source: ClassfileSource) : Class
                     )
                 )
 
-                referencedTypes.addAll(SignatureParser.parseMethod(descriptor).referencedTypes())
+                referenceMethodDescriptor(descriptor)
 
-                val ownerType = SignatureParser.parseInternalType(owner)
-
-                if (ownerType.isArray()) {
-                    // methods can be invoked on arrays, e.g. `Foo[].clone()`, in which case
-                    // the owner is an array descriptor, and the referenced type is its element type
-                    referencedTypes.addAll(ownerType.referencedTypes())
-                } else {
-                    referencedTypes.add(owner)
-                }
+                referenceInternalType(owner)
 
                 // whether the constant pool entry is an InterfaceMethodref or a Methodref
                 if (isInterface) {
@@ -143,8 +174,8 @@ private class ApplicationTypeParser(private val source: ClassfileSource) : Class
                     )
                 )
 
-                referencedTypes.addAll(SignatureParser.parseType(descriptor).referencedTypes())
-                referencedTypes.add(owner)
+                referenceTypeDescriptor(descriptor)
+                referenceInternalType(owner)
             }
 
             override fun visitInvokeDynamicInsn(
@@ -153,7 +184,7 @@ private class ApplicationTypeParser(private val source: ClassfileSource) : Class
                 bootstrapMethodHandle: Handle,
                 vararg bootstrapMethodArguments: Any?
             ) {
-                referencedTypes.addAll(SignatureParser.parseMethod(descriptor).referencedTypes())
+                referenceMethodDescriptor(descriptor)
 
                 // The bootstrap method itself (e.g. LambdaMetafactory) is deliberately not recorded:
                 // it is typically desugared on platforms that do not provide it. The method handles
@@ -167,11 +198,7 @@ private class ApplicationTypeParser(private val source: ClassfileSource) : Class
             private fun visitBootstrapMethodArgument(argument: Any?) {
                 when (argument) {
                     is Handle -> visitHandle(argument)
-                    is Type -> if (argument.sort == Type.METHOD) {
-                        referencedTypes.addAll(SignatureParser.parseMethod(argument.descriptor).referencedTypes())
-                    } else {
-                        referencedTypes.addAll(SignatureParser.parseType(argument.descriptor).referencedTypes())
-                    }
+                    is Type -> referenceType(argument)
                     is ConstantDynamic -> for (i in 0 until argument.bootstrapMethodArgumentCount) {
                         visitBootstrapMethodArgument(argument.getBootstrapMethodArgument(i))
                     }
@@ -197,36 +224,32 @@ private class ApplicationTypeParser(private val source: ClassfileSource) : Class
                 }
 
                 if (handle.tag <= Opcodes.H_PUTSTATIC) {
-                    referencedTypes.addAll(SignatureParser.parseType(handle.desc).referencedTypes())
+                    referenceTypeDescriptor(handle.desc)
                 } else {
-                    referencedTypes.addAll(SignatureParser.parseMethod(handle.desc).referencedTypes())
+                    referenceMethodDescriptor(handle.desc)
                 }
 
-                referencedTypes.add(handle.owner)
+                referenceInternalType(handle.owner)
             }
 
             override fun visitTryCatchBlock(start: Label?, end: Label?, handler: Label?, type: String?) {
                 if (type != null) {
-                    referencedTypes.add(type)
+                    referenceInternalType(type)
                 }
             }
 
             override fun visitTypeInsn(opcode: Int, type: String) {
-                referencedTypes.addAll(SignatureParser.parseInternalType(type).referencedTypes())
+                referenceInternalType(type)
             }
 
             override fun visitMultiANewArrayInsn(descriptor: String, numDimensions: Int) {
-                referencedTypes.addAll(SignatureParser.parseType(descriptor).referencedTypes())
+                referenceTypeDescriptor(descriptor)
             }
 
             override fun visitLdcInsn(value: Any?) {
                 // class literals, e.g. `Foo.class`, and method type constants
                 if (value is Type) {
-                    if (value.sort == Type.METHOD) {
-                        referencedTypes.addAll(SignatureParser.parseMethod(value.descriptor).referencedTypes())
-                    } else {
-                        referencedTypes.addAll(SignatureParser.parseType(value.descriptor).referencedTypes())
-                    }
+                    referenceType(value)
                 }
             }
         }

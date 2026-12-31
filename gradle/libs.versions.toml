@@ -7,7 +7,7 @@ clikt = "5.2.1"
 nexus = "2.0.0"
 ktlint = "0.50.0"
 spotless = "7.2.1"
-protokt = "1.0.0-beta.5"
+protokt = "1.0.0-beta.14"
 protobuf = "4.37.1"
 shadow = "9.6.1"
 agp = "9.0.0"
@@ -30,7 +30,7 @@ nexus-publish =  { module = "io.github.gradle-nexus:publish-plugin", version.ref
 kotlin-gradle = { module = "org.jetbrains.kotlin:kotlin-gradle-plugin", version.ref = "kotlin" }
 spotless = { module = "com.diffplug.spotless:spotless-plugin-gradle", version.ref = "spotless" }
 gradle-publish = { module = "com.gradle.publish:plugin-publish-plugin", version = "1.2.0" }
-protokt-extensions = { module = "com.toasttab.protokt:protokt-extensions", version.ref = "protokt" }
+protokt-extensions = { module = "com.toasttab.protokt.v1:protokt-extensions", version.ref = "protokt" }
 protobuf-java = { module = "com.google.protobuf:protobuf-java", version.ref = "protobuf" }
 
 # test
@@ -47,5 +47,5 @@ build-config = { id = "com.github.gmazzo.buildconfig", version = "6.1.2" }
 serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin"}
 gradle-publish = { id = "com.gradle.plugin-publish", version = "2.2.1" }
 testkit-plugin = { id = "com.toasttab.testkit" , version.ref = "testkit-plugin" }
-protokt = { id = "com.toasttab.protokt", version.ref = "protokt" }
+protokt = { id = "com.toasttab.protokt.v1", version.ref = "protokt" }
 shadow = { id = "com.gradleup.shadow", version.ref = "shadow" }
