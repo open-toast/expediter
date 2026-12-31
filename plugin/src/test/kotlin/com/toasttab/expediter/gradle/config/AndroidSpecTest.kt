@@ -93,4 +93,28 @@ class AndroidSpecTest {
     fun `unknown shared libraries are rejected`() {
         expectThrows<GradleException> { spec { usesLibrary("android.test.runner") } }
     }
+
+    @Test
+    fun `uses the descriptors of all api levels to account for RequiresApi`() {
+        expectThat(spec { requiresApi = true }.artifact()).isEqualTo("com.toasttab.android:gummy-bears-api:$default@expediter")
+
+        expectThat(
+            spec {
+                requiresApi = true
+                coreLibraryDesugaring = CoreLibraryDesugaring.NIO
+            }.artifact()
+        ).isEqualTo("com.toasttab.android:gummy-bears-api:$default:coreLib2Nio@expediter")
+    }
+
+    @Test
+    fun `descriptors of all api levels describe hidden classes and shared libraries at every api level`() {
+        val spec = spec {
+            sdk = 30
+            requiresApi = true
+            usesLibrary("org.apache.http.legacy")
+        }
+
+        expectThat(spec.hiddenArtifact()).isEqualTo("com.toasttab.android:gummy-bears-api:$default:hidden@expediter")
+        expectThat(spec.libraryArtifacts()).isEqualTo(listOf("com.toasttab.android:gummy-bears-api:$default:httpLegacy@expediter"))
+    }
 }

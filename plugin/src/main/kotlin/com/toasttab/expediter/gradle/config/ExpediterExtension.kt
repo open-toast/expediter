@@ -109,7 +109,21 @@ abstract class ExpediterExtension(
 
                 val hidden = hiddenArtifact()
 
-                if (hidden == null) {
+                if (requiresApi) {
+                    // The descriptors cover every API level, and each is looked at as of the API level that the code
+                    // is checked against, so the libraries are wired up regardless of the API level.
+                    platformVersion = sdk
+
+                    if (libraries.isEmpty()) {
+                        hiddenTypeDescriptors.from(descriptors(requireNotNull(hidden)))
+                    } else {
+                        typeDescriptors.from(descriptors(requireNotNull(hidden)))
+
+                        for (library in libraryArtifacts()) {
+                            providedTypeDescriptors.from(descriptors(library))
+                        }
+                    }
+                } else if (hidden == null) {
                     for (library in libraryArtifacts()) {
                         providedTypeDescriptors.from(descriptors(library))
                     }

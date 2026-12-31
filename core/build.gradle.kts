@@ -21,4 +21,6 @@ plugins {
 dependencies {
     implementation(libs.asm)
     api(projects.model)
+
+    testRuntimeOnly(libs.protobuf.java)
 }

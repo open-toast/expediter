@@ -26,6 +26,8 @@ import com.toasttab.expediter.provider.InMemoryPlatformTypeProvider
 import com.toasttab.expediter.provider.PlatformTypeLayers
 import com.toasttab.expediter.provider.PlatformTypeProvider
 import com.toasttab.expediter.provider.PlatformTypeProviderChain
+import com.toasttab.expediter.provider.VersionedPlatformTypeLayers
+import com.toasttab.expediter.provider.VersionedTypeDescriptors
 import com.toasttab.expediter.scanner.ClasspathScanner
 import com.toasttab.expediter.sniffer.AnimalSnifferParser
 import com.toasttab.expediter.types.ClassfileSource
@@ -127,6 +129,14 @@ abstract class ExpediterTask @Inject constructor(objects: ObjectFactory) : Defau
     var jvmVersion: Int? = null
 
     /**
+     * The version of the platform to check against, e.g. the Android API level, if the type descriptors describe
+     * several versions. The code that declares to require a later version is checked against that version.
+     */
+    @Input
+    @Optional
+    var platformVersion: Int? = null
+
+    /**
      * Whether the APIs of [defaultJvmVersion] are used when no boot classpath is configured.
      */
     @Input
@@ -215,11 +225,25 @@ abstract class ExpediterTask @Inject constructor(objects: ObjectFactory) : Defau
         }
     }
 
-    private fun ConfigurableFileCollection.typeDescriptorProviders() = map { descriptorFile ->
+    /**
+     * Type descriptors that either describe a single version of the platform or all of its [versions].
+     */
+    private class DescriptorSet(descriptors: TypeDescriptors) {
+        private val versioned = if (VersionedTypeDescriptors.isVersioned(descriptors)) VersionedTypeDescriptors(descriptors) else null
+        private val unversioned = if (versioned == null) InMemoryPlatformTypeProvider(descriptors.types) else null
+
+        val versions: List<Int>? get() = versioned?.versions
+
+        fun forVersion(version: Int): PlatformTypeProvider = versioned?.forVersion(version) ?: unversioned!!
+    }
+
+    private fun ConfigurableFileCollection.descriptorSets() = map { descriptorFile ->
         GZIPInputStream(descriptorFile.inputStream().buffered()).use {
-            InMemoryPlatformTypeProvider(TypeDescriptors.deserialize(it).types)
+            DescriptorSet(TypeDescriptors.deserialize(it))
         }
     }
+
+    private fun List<DescriptorSet>.forVersion(version: Int) = map { it.forVersion(version) }
 
     @TaskAction
     fun execute() {
@@ -239,7 +263,10 @@ abstract class ExpediterTask @Inject constructor(objects: ObjectFactory) : Defau
 
         boot.addAll(bootSources.get().toSet().toProviders())
         boot.addAll(animalSnifferSignatures.animalSnifferProviders())
-        boot.addAll(typeDescriptors.typeDescriptorProviders())
+
+        val bootDescriptors = typeDescriptors.descriptorSets()
+        val hiddenDescriptors = hiddenTypeDescriptors.descriptorSets()
+        val providedDescriptors = providedTypeDescriptors.descriptorSets()
 
         if (expectedHiddenTypeDescriptors.isPresent && hiddenTypeDescriptors.isEmpty) {
             logger.warn(
@@ -250,8 +277,34 @@ abstract class ExpediterTask @Inject constructor(objects: ObjectFactory) : Defau
         }
 
         val provided = providedSources.get().toSet().toProviders() +
-            providedAnimalSnifferSignatures.animalSnifferProviders() +
-            providedTypeDescriptors.typeDescriptorProviders()
+            providedAnimalSnifferSignatures.animalSnifferProviders()
+
+        fun layers(version: Int) = PlatformTypeLayers(
+            boot = PlatformTypeProviderChain(boot + bootDescriptors.forVersion(version)),
+            hidden = PlatformTypeProviderChain(hiddenDescriptors.forVersion(version)),
+            provided = PlatformTypeProviderChain(provided + providedDescriptors.forVersion(version))
+        )
+
+        val describedVersions = (bootDescriptors + hiddenDescriptors + providedDescriptors).mapNotNull { it.versions }
+
+        val platform = if (describedVersions.isEmpty()) {
+            VersionedPlatformTypeLayers.unversioned(layers(0))
+        } else {
+            val versions = describedVersions.reduce { all, next -> all.filter { it in next } }
+
+            val version = platformVersion ?: throw GradleException(
+                "The type descriptors describe versions $versions of the platform. " +
+                    "Choose the version to check against, e.g. with boot { android { sdk = ${versions.firstOrNull()} } }."
+            )
+
+            if (version !in versions) {
+                throw GradleException("The type descriptors do not describe version $version of the platform, only $versions.")
+            }
+
+            logger.info("Checking against version {} of the platform, described in versions {}", version, versions)
+
+            VersionedPlatformTypeLayers(version, versions, ::layers)
+        }
 
         val applicationSourcesList = applicationSources.get().toSet()
 
@@ -269,12 +322,8 @@ abstract class ExpediterTask @Inject constructor(objects: ObjectFactory) : Defau
         val issues = Expediter(
             Ignore.Or(ignore, Ignore.SpecificIssues(ignores)),
             cache.get().resolve(typeSources),
-            PlatformTypeLayers(
-                boot = PlatformTypeProviderChain(boot),
-                hidden = PlatformTypeProviderChain(hiddenTypeDescriptors.typeDescriptorProviders()),
-                provided = PlatformTypeProviderChain(provided)
-            ),
-            roots.selector,
+            platform,
+            roots.selector
         ).findIssues().sortedWith(IssueOrder.CALLER)
 
         val issueReport = IssueReport(

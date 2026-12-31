@@ -21,6 +21,9 @@ import com.toasttab.expediter.types.FieldAccessType
 import com.toasttab.expediter.types.MemberAccess
 import com.toasttab.expediter.types.MemberSymbolicReference
 import com.toasttab.expediter.types.MethodAccessType
+import com.toasttab.expediter.types.VersionRequirements
+import com.toasttab.expediter.types.VersionScope
+import org.objectweb.asm.AnnotationVisitor
 import org.objectweb.asm.ClassReader
 import org.objectweb.asm.ClassReader.SKIP_CODE
 import org.objectweb.asm.ClassReader.SKIP_DEBUG
@@ -39,6 +42,30 @@ import protokt.v1.toasttab.expediter.v1.SymbolicReference
 import protokt.v1.toasttab.expediter.v1.TypeDescriptor
 import java.io.InputStream
 
+/**
+ * Annotations that declare that a type or a member requires a version of the platform.
+ */
+private val REQUIRES_VERSION_ANNOTATIONS = setOf(
+    "Landroidx/annotation/RequiresApi;",
+    "Landroid/support/annotation/RequiresApi;"
+)
+
+/**
+ * @return the name of the method that declares the lambda that is compiled into the method called [name]
+ * or `null` if the name is not that of a lambda
+ */
+private fun lambdaDeclaringMethodName(name: String): String? {
+    return if (name.startsWith("lambda$")) {
+        // javac: lambda$method$0
+        name.substring("lambda$".length).substringBeforeLast('$')
+    } else {
+        // kotlinc: method$lambda$0 or, for a nested lambda, method$lambda$0$lambda$1
+        val index = name.indexOf("\$lambda$")
+
+        if (index > 0) name.substring(0, index) else null
+    }
+}
+
 object TypeParsers {
     // debug information and stack map frames are never inspected, so there is no need to decode them
     fun applicationType(stream: InputStream, source: ClassfileSource) = ApplicationTypeParser(source).apply {
@@ -51,13 +78,162 @@ object TypeParsers {
     }.get()
 }
 
+/**
+ * The references made by some of the code of a type.
+ */
+private class References {
+    val refs: MutableSet<MemberAccess> = hashSetOf()
+    val referencedTypes: MutableSet<String> = hashSetOf()
+
+    fun addAll(other: References) {
+        refs.addAll(other.refs)
+        referencedTypes.addAll(other.referencedTypes)
+    }
+}
+
+/**
+ * Reads the version out of an annotation such as `@RequiresApi(26)` or `@RequiresApi(api = 26)`.
+ */
+private class RequiredVersionReader(private val consumer: (Int) -> Unit) : AnnotationVisitor(ASM9) {
+    private var version = 0
+
+    override fun visit(name: String?, value: Any?) {
+        if ((name == "value" || name == "api") && value is Int) {
+            version = maxOf(version, value)
+        }
+    }
+
+    override fun visitEnd() {
+        consumer(version)
+    }
+}
+
 private class ApplicationTypeParser(private val source: ClassfileSource) : ClassVisitor(ASM9, TypeDescriptorParser()) {
-    private val refs: MutableSet<MemberAccess> = hashSetOf()
-    private val referencedTypes: MutableSet<String> = hashSetOf()
+    // references made by the code that does not declare to require a version of the platform
+    private val unrestricted = References()
+
+    // references made by the members that require a version of the platform, by version
+    private val restricted = hashMapOf<Int, References>()
+
+    // references made by the methods that lambdas are compiled into; whether they require a version
+    // depends on the methods that they are declared in, which is only known once the whole type is parsed
+    private val lambdas = mutableListOf<Pair<MemberSymbolicReference, References>>()
+
+    private val methodNames = hashMapOf<String, MutableList<MemberSymbolicReference>>()
+    private val memberVersions = hashMapOf<MemberSymbolicReference, Int>()
+
     private val interfaceMethodOwners: MutableSet<String> = hashSetOf()
     private val classMethodOwners: MutableSet<String> = hashSetOf()
 
-    fun get() = ApplicationType((cv as TypeDescriptorParser).get(), refs, referencedTypes, source, interfaceMethodOwners, classMethodOwners)
+    private var name: String? = null
+    private var typeVersion: Int? = null
+    private var enclosingType: String? = null
+    private var enclosingMethod: MemberSymbolicReference? = null
+
+    private fun restricted(version: Int) = restricted.getOrPut(version) { References() }
+
+    fun get(): ApplicationType {
+        for ((lambda, references) in lambdas) {
+            val version = lambdaVersion(lambda.name)
+
+            if (version == null) {
+                unrestricted.addAll(references)
+            } else {
+                memberVersions[lambda] = version
+                restricted(version).addAll(references)
+            }
+        }
+
+        val descriptor = (cv as TypeDescriptorParser).get()
+
+        if (restricted.isEmpty()) {
+            val requirements = if (typeVersion == null && enclosingType == null) {
+                VersionRequirements.NONE
+            } else {
+                VersionRequirements(typeVersion, enclosingType, enclosingMethod)
+            }
+
+            return ApplicationType(
+                descriptor,
+                unrestricted.refs,
+                unrestricted.referencedTypes,
+                source,
+                interfaceMethodOwners,
+                classMethodOwners,
+                requirements
+            )
+        }
+
+        val all = References().apply {
+            addAll(unrestricted)
+            restricted.values.forEach(::addAll)
+        }
+
+        val scopes = listOf(VersionScope(null, unrestricted.refs, unrestricted.referencedTypes)) +
+            restricted.entries.sortedBy { it.key }.map { (version, references) ->
+                VersionScope(version, references.refs, references.referencedTypes)
+            }
+
+        return ApplicationType(
+            descriptor,
+            all.refs,
+            all.referencedTypes,
+            source,
+            interfaceMethodOwners,
+            classMethodOwners,
+            VersionRequirements(typeVersion, enclosingType, enclosingMethod, memberVersions, scopes)
+        )
+    }
+
+    /**
+     * The body of a lambda is compiled into a synthetic method of the type that declares the lambda. Annotations
+     * of the method that declares the lambda are not carried over, but its name is: javac names the synthetic method
+     * `lambda$method$0`, and kotlinc names it `method$lambda$0`.
+     *
+     * @return the version required by the method that declares the lambda. If the method is overloaded, the lambda
+     * can be declared in any of the overloads, so this is the earliest version required by all of them.
+     */
+    private fun lambdaVersion(lambdaName: String): Int? {
+        val declaringName = when (val name = lambdaDeclaringMethodName(lambdaName)) {
+            "new" -> "<init>"
+            "static" -> "<clinit>"
+            else -> name
+        }
+
+        val candidates = methodNames[declaringName] ?: return null
+
+        return candidates.minOf { memberVersions[it] ?: return null }
+    }
+
+    override fun visit(version: Int, access: Int, name: String, signature: String?, superName: String?, interfaces: Array<out String>) {
+        this.name = name
+
+        super.visit(version, access, name, signature, superName, interfaces)
+    }
+
+    override fun visitAnnotation(descriptor: String, visible: Boolean): AnnotationVisitor? {
+        return if (descriptor in REQUIRES_VERSION_ANNOTATIONS) {
+            RequiredVersionReader { typeVersion = it }
+        } else {
+            null
+        }
+    }
+
+    // local and anonymous classes
+    override fun visitOuterClass(owner: String, name: String?, descriptor: String?) {
+        enclosingType = owner
+
+        if (name != null && descriptor != null) {
+            enclosingMethod = MemberSymbolicReference(name, descriptor)
+        }
+    }
+
+    // member classes
+    override fun visitInnerClass(name: String, outerName: String?, innerName: String?, access: Int) {
+        if (name == this.name && outerName != null) {
+            enclosingType = outerName
+        }
+    }
 
     override fun visitField(
         access: Int,
@@ -66,9 +242,28 @@ private class ApplicationTypeParser(private val source: ClassfileSource) : Class
         signature: String?,
         value: Any?
     ): FieldVisitor? {
-        referencedTypes.addAll(SignatureParser.parseType(descriptor).referencedTypes())
+        super.visitField(access, name, descriptor, signature, value)
 
-        return super.visitField(access, name, descriptor, signature, value)
+        return object : FieldVisitor(ASM9) {
+            private var version: Int? = null
+
+            override fun visitAnnotation(descriptor: String, visible: Boolean): AnnotationVisitor? {
+                return if (descriptor in REQUIRES_VERSION_ANNOTATIONS) {
+                    RequiredVersionReader { version = it }
+                } else {
+                    null
+                }
+            }
+
+            override fun visitEnd() {
+                val references = version?.let {
+                    memberVersions[MemberSymbolicReference(name, descriptor)] = it
+                    restricted(it)
+                } ?: unrestricted
+
+                references.referencedTypes.addAll(SignatureParser.parseType(descriptor).referencedTypes())
+            }
+        }
     }
 
     override fun visitMethod(
@@ -80,9 +275,36 @@ private class ApplicationTypeParser(private val source: ClassfileSource) : Class
     ): MethodVisitor {
         super.visitMethod(access, name, descriptor, signature, exceptions)
 
-        referencedTypes.addAll(SignatureParser.parseMethod(descriptor).referencedTypes())
+        val method = MemberSymbolicReference(name, descriptor)
+        val isLambda = lambdaDeclaringMethodName(name) != null
+
+        if (!isLambda) {
+            methodNames.getOrPut(name) { mutableListOf() }.add(method)
+        }
 
         return object : MethodVisitor(ASM9) {
+            // Annotations are visited before the code, so, by the time the first reference is recorded,
+            // it is known whether the method requires a version of the platform.
+            private var references = if (isLambda) References().also { lambdas.add(method to it) } else unrestricted
+            private val referencedTypes get() = references.referencedTypes
+            private val refs get() = references.refs
+
+            override fun visitAnnotation(descriptor: String, visible: Boolean): AnnotationVisitor? {
+                return if (!isLambda && descriptor in REQUIRES_VERSION_ANNOTATIONS) {
+                    RequiredVersionReader {
+                        memberVersions[method] = it
+                        references = restricted(it)
+                    }
+                } else {
+                    null
+                }
+            }
+
+            override fun visitEnd() {
+                // the types in the descriptor of a method are needed to declare it, so they belong with its code
+                referencedTypes.addAll(SignatureParser.parseMethod(descriptor).referencedTypes())
+            }
+
             override fun visitMethodInsn(
                 opcode: Int,
                 owner: String,

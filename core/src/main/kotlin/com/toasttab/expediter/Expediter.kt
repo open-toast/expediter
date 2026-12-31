@@ -22,6 +22,7 @@ import com.toasttab.expediter.parser.SignatureParser
 import com.toasttab.expediter.provider.ApplicationTypesProvider
 import com.toasttab.expediter.provider.PlatformTypeLayers
 import com.toasttab.expediter.provider.PlatformTypeProvider
+import com.toasttab.expediter.provider.VersionedPlatformTypeLayers
 import com.toasttab.expediter.roots.RootSelector
 import com.toasttab.expediter.types.ApplicationType
 import com.toasttab.expediter.types.ApplicationTypeContainer
@@ -40,12 +41,32 @@ import protokt.v1.toasttab.expediter.v1.MemberDescriptor
 import protokt.v1.toasttab.expediter.v1.TypeExtensibility
 import protokt.v1.toasttab.expediter.v1.TypeFlavor
 
-class Expediter(
+class Expediter private constructor(
     private val ignore: Ignore,
     private val appTypes: ApplicationTypeContainer,
-    private val platform: PlatformTypeLayers,
-    private val rootSelector: RootSelector
+    private val platform: VersionedPlatformTypeLayers,
+    private val rootSelector: RootSelector,
+    // only tells this constructor from the public ones
+    @Suppress("UNUSED_PARAMETER") versioned: Unit
 ) {
+    constructor(
+        ignore: Ignore,
+        appTypes: ApplicationTypeContainer,
+        platform: PlatformTypeLayers,
+        rootSelector: RootSelector
+    ) : this(ignore, appTypes, VersionedPlatformTypeLayers.unversioned(platform), rootSelector, Unit)
+
+    /**
+     * Checks the application against [VersionedPlatformTypeLayers.baseVersion] of the platform, except for the code
+     * that declares to require a later version, which is checked against that version.
+     */
+    constructor(
+        ignore: Ignore,
+        appTypes: ApplicationTypeContainer,
+        platform: VersionedPlatformTypeLayers,
+        rootSelector: RootSelector = RootSelector.All
+    ) : this(ignore, appTypes, platform, rootSelector, Unit)
+
     constructor(
         ignore: Ignore,
         appTypes: ApplicationTypeContainer,
@@ -67,8 +88,39 @@ class Expediter(
         rootSelector: RootSelector = RootSelector.All
     ) : this(ignore, ApplicationTypeContainer.create(appTypes.types()), platform, rootSelector)
 
-    private val inspectedTypes: InspectedTypes by lazy {
-        InspectedTypes(appTypes, platform)
+    // types as seen in each version of the platform that some code is checked against
+    private val inspectedTypesByVersion = hashMapOf<Int, InspectedTypes>()
+
+    private fun inspectedTypes(version: Int) = inspectedTypesByVersion.getOrPut(version) {
+        InspectedTypes(appTypes, platform.forVersion(version))
+    }
+
+    private val inspectedTypes: InspectedTypes get() = inspectedTypes(platform.baseVersion)
+
+    /**
+     * @return the version of the platform that the type declares to require, either itself or by being
+     * nested in a type or declared in a method that does, or 0 if none
+     */
+    private fun requiredVersion(type: ApplicationType): Int {
+        var version = 0
+        var current = type
+        val visited = hashSetOf<String>()
+
+        while (visited.add(current.name)) {
+            val requirements = current.versionRequirements
+
+            version = maxOf(version, requirements.type ?: 0)
+
+            val enclosing = requirements.enclosingType?.let { appTypes.appTypes[it] } ?: break
+
+            requirements.enclosingMethod?.let { method ->
+                version = maxOf(version, enclosing.versionRequirements.members[method] ?: 0)
+            }
+
+            current = enclosing
+        }
+
+        return version
     }
 
     // members of each type indexed by their symbolic references, built on first use
@@ -98,6 +150,8 @@ class Expediter(
     }
 
     private fun findIssues(appType: ApplicationType): Collection<Issue> {
+        val typeVersion = requiredVersion(appType)
+        val inspectedTypes = inspectedTypes(platform.versionFor(typeVersion))
         val hierarchy = inspectedTypes.resolveHierarchy(appType)
         val issues = mutableListOf<Issue>()
 
@@ -140,11 +194,52 @@ class Expediter(
             }
         }
 
-        issues.addAll(findSupertypeKindIssues(appType))
+        issues.addAll(findSupertypeKindIssues(appType, inspectedTypes))
 
+        val scopes = appType.versionRequirements.scopes
+
+        if (scopes.isEmpty()) {
+            issues.addAll(findReferenceIssues(appType, inspectedTypes, appType.memberAccess, appType.referencedTypes))
+        } else {
+            for (scope in scopes) {
+                // a member cannot run on a version of the platform that its type cannot run on
+                val scopeVersion = maxOf(typeVersion, scope.version ?: 0)
+
+                issues.addAll(
+                    findReferenceIssues(
+                        appType,
+                        inspectedTypes(platform.versionFor(scopeVersion)),
+                        scope.memberAccess,
+                        scope.referencedTypes
+                    )
+                )
+            }
+        }
+
+        return issues.filter {
+            when (it) {
+                // if application type A extends a missing type B and refers to it otherwise
+                // (which is typically via the super constructor), only report the missing supertype issue
+                is Issue.MissingType -> !missingApplicationSupertypes.contains(it.target)
+                else -> true
+            }
+        }
+    }
+
+    /**
+     * Checks the references that an application type makes against one version of the platform.
+     */
+    private fun findReferenceIssues(
+        appType: ApplicationType,
+        inspectedTypes: InspectedTypes,
+        memberAccess: Set<MemberAccess>,
+        referencedTypes: Set<String>
+    ): Collection<Issue> {
+        val hierarchy = inspectedTypes.resolveHierarchy(appType)
+        val issues = mutableListOf<Issue>()
         val missingTypes = hashSetOf<String>()
 
-        for (refType in appType.referencedTypes) {
+        for (refType in referencedTypes) {
             val chain = inspectedTypes.resolveHierarchy(refType)
 
             if (chain is OptionalResolvedTypeHierarchy.NoType) {
@@ -157,16 +252,13 @@ class Expediter(
         issues.addAll(missingTypes.map { Issue.MissingType(appType.name, it) })
 
         issues.addAll(
-            appType.memberAccess.mapNotNull { access ->
+            memberAccess.mapNotNull { access ->
                 findIssue(appType, hierarchy, access, inspectedTypes.resolveHierarchy(access.targetType))
             }
         )
 
         return issues.filter {
             when (it) {
-                // if application type A extends a missing type B and refers to it otherwise
-                // (which is typically via the super constructor), only report the missing supertype issue
-                is Issue.MissingType -> !missingApplicationSupertypes.contains(it.target)
                 // if application type A refers to a type B with a missing supertype C
                 // and also refers to C directly, only report the latter
                 is Issue.MissingSuperType -> !missingTypes.containsAll(it.missing)
@@ -179,17 +271,17 @@ class Expediter(
      * A class file names exactly one superclass, which must be a class, and a list of superinterfaces,
      * which must be interfaces; otherwise loading the type fails with an `IncompatibleClassChangeError`.
      */
-    private fun findSupertypeKindIssues(appType: ApplicationType): List<Issue> {
+    private fun findSupertypeKindIssues(appType: ApplicationType, inspectedTypes: InspectedTypes): List<Issue> {
         val issues = mutableListOf<Issue>()
 
         appType.descriptor.superName?.let { superName ->
-            if (flavor(superName) == TypeFlavor.INTERFACE) {
+            if (inspectedTypes.flavor(superName) == TypeFlavor.INTERFACE) {
                 issues.add(Issue.ApplicationSuperclassIsInterface(appType.name, superName))
             }
         }
 
         for (superInterface in appType.descriptor.interfaces) {
-            if (flavor(superInterface) == TypeFlavor.CLASS) {
+            if (inspectedTypes.flavor(superInterface) == TypeFlavor.CLASS) {
                 issues.add(Issue.ApplicationSuperInterfaceIsClass(appType.name, superInterface))
             }
         }
@@ -197,7 +289,7 @@ class Expediter(
         return issues
     }
 
-    private fun flavor(type: String) = (inspectedTypes.resolveHierarchy(type) as? ResolvedTypeHierarchy)?.type?.descriptor?.flavor
+    private fun InspectedTypes.flavor(type: String) = (resolveHierarchy(type) as? ResolvedTypeHierarchy)?.type?.descriptor?.flavor
 
     fun findIssues(): Set<Issue> {
         return (
