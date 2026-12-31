@@ -24,6 +24,8 @@ import strikt.api.expectThrows
 import strikt.assertions.containsExactlyInAnyOrder
 import strikt.assertions.endsWith
 import strikt.assertions.isEmpty
+import strikt.assertions.isEqualTo
+import strikt.assertions.isLessThanOrEqualTo
 import strikt.assertions.isNotNull
 import strikt.assertions.message
 import strikt.assertions.startsWith
@@ -105,6 +107,69 @@ class ClasspathScannerTest {
                     throw IllegalStateException("malformed class")
                 }
             }.message.isNotNull().startsWith("could not parse ").endsWith(".class")
+        }
+    }
+
+    @Test
+    fun `scans multiple sources in their order`() {
+        val sources = (1..50).map { i ->
+            val jar = File(dir, "lib$i.jar")
+
+            JarOutputStream(jar.outputStream(), Manifest()).use {
+                it.putNextEntry(ZipEntry("com/foo/A$i.class"))
+                it.write("A$i".toByteArray())
+                it.closeEntry()
+            }
+
+            ClassfileSource(jar, ClassfileSourceType.UNKNOWN)
+        }
+
+        val scanned = ClasspathScanner(sources).scan { stream, _ -> stream.readBytes().decodeToString() }
+
+        expectThat(scanned).isEqualTo((1..50).map { "A$it" })
+    }
+
+    @Test
+    fun `parsing failures of one of multiple sources name the offending class file`() {
+        val sources = (1..10).map { i ->
+            val jar = File(dir, "lib$i.jar")
+            jar.outputStream().use(::writeJar)
+
+            ClassfileSource(jar, ClassfileSourceType.UNKNOWN)
+        }
+
+        expectThrows<RuntimeException> {
+            ClasspathScanner(sources).scan<String> { _, source ->
+                if (source.file.name == "lib7.jar") throw IllegalStateException("malformed class") else ""
+            }
+        }.message.isNotNull().startsWith("could not parse ").endsWith(".class")
+    }
+
+    private fun jars(count: Int) = (1..count).map { i ->
+        val jar = File(dir, "lib$i.jar")
+        jar.outputStream().use(::writeJar)
+
+        ClassfileSource(jar, ClassfileSourceType.UNKNOWN)
+    }
+
+    @Test
+    fun `scans on the calling thread when the parallelism is 1`() {
+        val threads = ClasspathScanner(jars(10), parallelism = 1).scan { _, _ -> Thread.currentThread() }
+
+        expectThat(threads.toSet()).isEqualTo(setOf(Thread.currentThread()))
+    }
+
+    @Test
+    fun `scans on no more threads than the parallelism`() {
+        val threads = ClasspathScanner(jars(50), parallelism = 2).scan { _, _ -> Thread.currentThread() }
+
+        expectThat(threads.toSet().size).isLessThanOrEqualTo(2)
+    }
+
+    @Test
+    fun `rejects a parallelism that is not positive`() {
+        expectThrows<IllegalArgumentException> {
+            ClasspathScanner(jars(2), parallelism = 0).scan { _, _ -> "" }
         }
     }
 

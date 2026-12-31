@@ -40,6 +40,7 @@ import com.toasttab.expediter.provider.PlatformTypeProvider
 import com.toasttab.expediter.provider.PlatformTypeProviderChain
 import com.toasttab.expediter.roots.RootSelector
 import com.toasttab.expediter.scanner.ClasspathScanner
+import com.toasttab.expediter.scanner.defaultParallelism
 import com.toasttab.expediter.types.ClassfileSource
 import com.toasttab.expediter.types.ClassfileSourceType
 import protokt.v1.toasttab.expediter.v1.TypeDescriptors
@@ -101,6 +102,9 @@ class CheckCommand : CliktCommand(name = "check") {
         help = "Gzipped TypeDescriptors proto file of libraries that the runtime environment provides"
     ).multiple()
     private val projectName: String by option().default("project")
+    private val parallelism: Int by option(
+        help = "Number of threads that parse class files, the number of available processors by default"
+    ).int().default(defaultParallelism())
 
     private fun ignores() = ignoresFiles.flatMap {
         File(it).inputStream().use {
@@ -113,7 +117,7 @@ class CheckCommand : CliktCommand(name = "check") {
     } else {
         val sources = libraries.map { ClassfileSource(File(it), ClassfileSourceType.EXTERNAL_DEPENDENCY) }
 
-        listOf(InMemoryPlatformTypeProvider(ClasspathScanner(sources).scan { stream, _ -> TypeParsers.typeDescriptor(stream) }))
+        listOf(InMemoryPlatformTypeProvider(ClasspathScanner(sources, parallelism).scan { stream, _ -> TypeParsers.typeDescriptor(stream) }))
     }
 
     private fun descriptors(descriptors: List<String>): List<PlatformTypeProvider> =
@@ -144,7 +148,7 @@ class CheckCommand : CliktCommand(name = "check") {
     override fun run() {
         val issues = Expediter(
             ignore = Ignore.SpecificIssues(ignores()),
-            appTypes = ClasspathApplicationTypesProvider(sources.sources()),
+            appTypes = ClasspathApplicationTypesProvider(sources.sources(), parallelism),
             platform = PlatformTypeLayers(boot = boot(), provided = provided()),
             rootSelector = RootSelector.ProjectClasses
         ).findIssues()

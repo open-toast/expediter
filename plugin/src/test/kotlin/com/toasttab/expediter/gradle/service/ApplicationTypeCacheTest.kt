@@ -60,6 +60,18 @@ class ApplicationTypeCacheTest {
     }
 
     @Test
+    fun `sources are parsed one by one when the parallelism is 1`() {
+        val sequential = ProjectBuilder.builder().build().gradle.sharedServices
+            .registerIfAbsent("cache", ApplicationTypeCache::class.java) { parameters.parallelism.set(1) }
+            .get()
+
+        val shared = ClassfileSource(classDir("shared", ApplicationTypeCacheTest::class.java), ClassfileSourceType.EXTERNAL_DEPENDENCY)
+        val other = ClassfileSource(classDir("other", ApplicationTypeCache::class.java), ClassfileSourceType.EXTERNAL_DEPENDENCY)
+
+        expectThat(sequential.resolve(listOf(shared, other)).appTypes.keys).isEqualTo(setOf(typeName, otherTypeName))
+    }
+
+    @Test
     fun `identical classpaths share a container`() {
         val source = ClassfileSource(classDir("shared", ApplicationTypeCacheTest::class.java), ClassfileSourceType.PROJECT)
 

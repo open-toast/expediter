@@ -27,7 +27,13 @@ import org.gradle.language.base.plugins.LifecycleBasePlugin
 
 class ExpediterPlugin : Plugin<Project> {
     override fun apply(project: Project) {
-        val cache = project.gradle.sharedServices.registerIfAbsent("expediterTypeCache", ApplicationTypeCache::class.java) { }
+        val cache = project.gradle.sharedServices.registerIfAbsent("expediterTypeCache", ApplicationTypeCache::class.java) {
+            // the cache is shared by all the projects of a build, so its parallelism is a property of the build
+            parameters.parallelism.set(
+                project.providers.gradleProperty(PARALLELISM_PROPERTY).map(String::toInt)
+                    .orElse(project.gradle.startParameter.maxWorkerCount)
+            )
+        }
         project.extensions.create<ExpediterExtension>("expediter", cache)
 
         project.tasks.register("expedite") {
@@ -41,5 +47,13 @@ class ExpediterPlugin : Plugin<Project> {
                 dependsOn("expedite")
             }
         }
+    }
+
+    companion object {
+        /**
+         * The Gradle property that sets the number of threads that parse class files.
+         * It defaults to the maximum number of Gradle workers.
+         */
+        const val PARALLELISM_PROPERTY = "expediter.parallelism"
     }
 }

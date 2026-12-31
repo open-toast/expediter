@@ -251,20 +251,15 @@ class ExpediterPluginIntegrationTest {
 
         val report = IssueReport.fromJson(project.dir.resolve("build/expediter.json").readText())
 
+        // the collections of the protokt runtime override default methods that take
+        // functional interfaces, which were added to Android in API 24
         expectThat(report.issues).contains(
-            Issue.MissingMember(
-                "com/google/protobuf/UnsafeUtil\$JvmMemoryAccessor",
-                MemberAccess.MethodAccess(
-                    "sun/misc/Unsafe",
-                    null,
-                    MemberSymbolicReference(
-                        "getLong",
-                        "(J)J"
-                    ),
-                    MethodAccessType.VIRTUAL
-                )
-            )
+            Issue.MissingType("protokt/v1/UnmodifiableList", "java/util/function/UnaryOperator"),
+            Issue.MissingType("protokt/v1/UnmodifiableMap", "java/util/function/BiFunction")
         )
+
+        // protokt no longer reaches the unsafe memory access of protobuf-java
+        expectThat(report.issues.mapNotNull { it.caller }.filter { it.startsWith("com/google/protobuf/") }).isEmpty()
     }
 
     @ParameterizedWithGradleVersions
@@ -334,7 +329,7 @@ class ExpediterPluginIntegrationTest {
 
     @ParameterizedWithGradleVersions
     fun `cross library`(project: TestProject) {
-        project.buildAndFail("check")
+        project.buildAndFail("check", "-Pexpediter.parallelism=2")
 
         val report = IssueReport.fromJson(project.dir.resolve("build/expediter.json").readText())
 
