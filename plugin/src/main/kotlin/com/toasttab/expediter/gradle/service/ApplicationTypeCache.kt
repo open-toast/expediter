@@ -15,12 +15,11 @@
 
 package com.toasttab.expediter.gradle.service
 
-import com.toasttab.expediter.provider.ClasspathApplicationTypesProvider
 import com.toasttab.expediter.provider.JvmTypeProvider
 import com.toasttab.expediter.provider.PlatformTypeProvider
+import com.toasttab.expediter.scanner.IndexedClassfileSource
 import com.toasttab.expediter.scanner.defaultParallelism
 import com.toasttab.expediter.scanner.mapInParallel
-import com.toasttab.expediter.types.ApplicationType
 import com.toasttab.expediter.types.ApplicationTypeContainer
 import com.toasttab.expediter.types.ClassfileSource
 import org.gradle.api.provider.Property
@@ -37,9 +36,10 @@ private value class Classpath(val sources: List<ClassfileSource>)
 /**
  * Caches parsed application types for the duration of a build.
  *
- * Types are cached per source, i.e. per jar or class directory, so that a source that is shared by multiple
+ * Types are cached per source, i.e. per jar or class directory, so that a class of a source that is shared by multiple
  * tasks, like a common library on the runtime classpaths of many subprojects, is only parsed once per build,
- * even if the classpaths are otherwise different. The source type is part of the key, because it is recorded
+ * even if the classpaths are otherwise different. Classes are parsed when a check first needs them, so the classes
+ * that no check reaches are never parsed. The source type is part of the key, because it is recorded
  * in the parsed types and determines whether they are roots.
  *
  * On top of that, whole containers are cached per list of sources, which lets multiple checks
@@ -60,7 +60,7 @@ abstract class ApplicationTypeCache : BuildService<ApplicationTypeCache.Paramete
      */
     val parallelism by lazy { parameters.parallelism.getOrElse(defaultParallelism()) }
 
-    private val types = ConcurrentHashMap<ClassfileSource, List<ApplicationType>>()
+    private val sources = ConcurrentHashMap<ClassfileSource, IndexedClassfileSource>()
     private val containers = ConcurrentHashMap<Classpath, ApplicationTypeContainer>()
     private val jvmPlatforms = ConcurrentHashMap<Int, JvmTypeProvider>()
 
@@ -80,11 +80,8 @@ abstract class ApplicationTypeCache : BuildService<ApplicationTypeCache.Paramete
     }
 
     fun resolve(files: Iterable<ClassfileSource>): ApplicationTypeContainer = containers.computeIfAbsent(Classpath(files.toList())) { classpath ->
-        // each source is still parsed at most once
-        ApplicationTypeContainer.create(classpath.sources.mapInParallel(parallelism, ::types).flatten())
+        ApplicationTypeContainer.lazy(classpath.sources.mapInParallel(parallelism, ::indexed))
     }
 
-    private fun types(source: ClassfileSource) = types.computeIfAbsent(source) {
-        ClasspathApplicationTypesProvider(listOf(it), parallelism = 1).types()
-    }
+    private fun indexed(source: ClassfileSource) = sources.computeIfAbsent(source, ::IndexedClassfileSource)
 }

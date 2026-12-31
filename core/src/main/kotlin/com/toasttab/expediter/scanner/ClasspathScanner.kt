@@ -36,11 +36,6 @@ class ClasspathScanner @JvmOverloads constructor(
     fun <T> scan(parse: (stream: InputStream, source: ClassfileSource) -> T): List<T> =
         elements.toList().mapInParallel(parallelism) { types(it, parse) }.flatten()
 
-    private fun isClassFile(name: String) = name.endsWith(".class") &&
-        !name.startsWith("META-INF/versions") && // mrjars not supported yet
-        !name.endsWith("package-info.class") &&
-        !name.endsWith("module-info.class")
-
     private fun <T> parseEntry(name: String, stream: InputStream, source: ClassfileSource, parse: (stream: InputStream, source: ClassfileSource) -> T) =
         try {
             parse(stream, source)
@@ -95,4 +90,11 @@ class ClasspathScanner @JvmOverloads constructor(
             source.file.name.endsWith(".aar") -> scanAar(source, parse)
             else -> emptyList()
         }
+
+    internal companion object {
+        fun isClassFile(name: String) = name.endsWith(".class") &&
+            !name.startsWith("META-INF/versions") && // mrjars not supported yet
+            !name.endsWith("package-info.class") &&
+            !name.endsWith("module-info.class")
+    }
 }

@@ -208,7 +208,7 @@ class Expediter(
      */
     @JvmOverloads
     fun findIssues(parallelism: Int = defaultParallelism()): Set<Issue> {
-        val reachable = inspectedTypes.reachableTypes(rootSelector)
+        val reachable = inspectedTypes.reachableTypes(rootSelector, parallelism)
 
         // Which type of a circular hierarchy is reported as circular depends on the order in which hierarchies
         // are resolved, so they are all resolved here, in the order of the types, before the types are inspected
@@ -222,7 +222,7 @@ class Expediter(
         }
 
         // types are inspected in batches that are small enough to even out the differences between them
-        val batches = reachable.chunked(maxOf(1, reachable.size / (parallelism * BATCHES_PER_THREAD) + 1))
+        val batches = reachable.toList().chunked(maxOf(1, reachable.size / (parallelism * BATCHES_PER_THREAD) + 1))
 
         val issues = batches.mapInParallel(parallelism) { batch ->
             batch.flatMap(::findIssues)
