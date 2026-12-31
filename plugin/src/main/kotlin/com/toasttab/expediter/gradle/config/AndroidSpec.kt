@@ -29,6 +29,14 @@ open class AndroidSpec {
     var coreLibraryDesugaring: CoreLibraryDesugaring? = null
 
     /**
+     * Whether the code that declares to require a later API level than [sdk] with `@RequiresApi` is checked against
+     * that API level. Otherwise, all code is checked against [sdk].
+     *
+     * This relies on the descriptors of all API levels, which Gummy Bears publishes as a single artifact.
+     */
+    var requiresApi: Boolean = false
+
+    /**
      * The shared libraries that the application requests with `<uses-library>` in its manifest.
      */
     val libraries: MutableSet<String> = linkedSetOf()
@@ -45,7 +53,11 @@ open class AndroidSpec {
         libraries.add(name)
     }
 
-    private fun base() = "com.toasttab.android:gummy-bears-api-$sdk:$gummyBearsVersion"
+    private fun base() = if (requiresApi) {
+        "com.toasttab.android:gummy-bears-api:$gummyBearsVersion"
+    } else {
+        "com.toasttab.android:gummy-bears-api-$sdk:$gummyBearsVersion"
+    }
 
     fun artifact(): String {
         return when (val flavor = coreLibraryDesugaring) {
@@ -60,14 +72,15 @@ open class AndroidSpec {
      * and, from API 23, the Apache HTTP client.
      */
     fun hiddenArtifact(): String? {
-        return if (requireNotNull(sdk) < SHARED_LIBRARIES_MIN_SDK) "${base()}:hidden@expediter" else null
+        // the versioned descriptors cover every API level, including the ones where nothing is hidden
+        return if (requiresApi || requireNotNull(sdk) < SHARED_LIBRARIES_MIN_SDK) "${base()}:hidden@expediter" else null
     }
 
     /**
      * The descriptors of the shared [libraries] that are not on the boot classpath of this [sdk].
      */
     fun libraryArtifacts(): List<String> {
-        return if (requireNotNull(sdk) < SHARED_LIBRARIES_MIN_SDK) {
+        return if (!requiresApi && requireNotNull(sdk) < SHARED_LIBRARIES_MIN_SDK) {
             emptyList()
         } else {
             libraries.map { "${base()}:${LIBRARY_CLASSIFIERS.getValue(it)}@expediter" }
