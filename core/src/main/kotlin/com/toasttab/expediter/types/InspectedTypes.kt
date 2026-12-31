@@ -21,38 +21,117 @@ import com.toasttab.expediter.parser.TypeSignature
 import com.toasttab.expediter.provider.PlatformTypeLayers
 import com.toasttab.expediter.provider.PlatformTypeProvider
 import com.toasttab.expediter.roots.RootSelector
-import java.util.LinkedList
+import com.toasttab.expediter.scanner.IndexedClassfileSource
+import com.toasttab.expediter.scanner.defaultParallelism
+import com.toasttab.expediter.scanner.mapInParallel
 import java.util.Optional
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentMap
 
-class ApplicationTypeContainer(
-    val appTypes: Map<String, ApplicationType>,
+/**
+ * The application types of a classpath. The first occurrence of a type that is defined by multiple sources wins.
+ *
+ * A container is either created from types that are already parsed, or from [IndexedClassfileSource]s, in which case
+ * the types are parsed when they are first looked up.
+ */
+class ApplicationTypeContainer private constructor(
+    private val parsed: Map<String, ApplicationType>?,
+    private val owners: Map<String, IndexedClassfileSource>,
     val duplicates: List<Issue.DuplicateType>
 ) {
+    constructor(appTypes: Map<String, ApplicationType>, duplicates: List<Issue.DuplicateType>) : this(appTypes, emptyMap(), duplicates)
+
+    /**
+     * The names of the application types.
+     */
+    val names: Set<String> get() = parsed?.keys ?: owners.keys
+
+    /**
+     * All application types by name. The types that are not parsed yet are parsed on first access;
+     * prefer [type] to look up a single type.
+     */
+    val appTypes: Map<String, ApplicationType> by lazy {
+        parsed ?: run {
+            load(owners.keys)
+
+            owners.keys.mapNotNull(::type).associateByTo(LinkedHashMap()) { it.name }
+        }
+    }
+
+    /**
+     * Returns the application type with the given name, parsing it first if necessary.
+     */
+    fun type(name: String): ApplicationType? = if (parsed != null) parsed[name] else owners[name]?.type(name)
+
+    /**
+     * Returns the source of the application type with the given name, without parsing the type.
+     */
+    fun source(name: String): ClassfileSource? = if (parsed != null) parsed[name]?.source else owners[name]?.source
+
+    /**
+     * Parses the types with the given names on up to [parallelism] threads, so that looking them up later is cheap.
+     */
+    fun load(names: Collection<String>, parallelism: Int = defaultParallelism()) {
+        if (parsed != null) {
+            return
+        }
+
+        val batches = names.groupBy { owners[it] }.flatMap { (owner, batch) ->
+            if (owner == null) emptyList() else batch.chunked(LOAD_BATCH_SIZE).map { owner to it }
+        }
+
+        batches.mapInParallel(parallelism) { (owner, batch) -> owner.load(batch) }
+    }
+
     companion object {
+        // large sources are split, so that they are parsed by multiple threads
+        private const val LOAD_BATCH_SIZE = 256
+
         fun create(all: List<ApplicationType>): ApplicationTypeContainer {
-            val duplicates = HashMap<String, MutableList<ClassfileSource>>()
+            val duplicates = LinkedHashMap<String, MutableList<ClassfileSource>>()
             val types = HashMap<String, ApplicationType>()
 
             for (type in all) {
-                types.compute(type.name) { _, v ->
-                    if (v == null) {
-                        type
-                    } else {
-                        val a = duplicates[type.name]
-                        if (a != null) {
-                            a.add(type.source)
-                        } else {
-                            duplicates[type.name] = mutableListOf(type.source, v.source)
-                        }
+                val first = types.putIfAbsent(type.name, type)
 
-                        v
+                if (first != null) {
+                    duplicates.getOrPut(type.name) { mutableListOf(first.source) }.add(type.source)
+                }
+            }
+
+            return ApplicationTypeContainer(types, duplicates.toIssues())
+        }
+
+        /**
+         * Creates a container, the types of which are parsed when they are first looked up.
+         */
+        fun lazy(sources: List<IndexedClassfileSource>): ApplicationTypeContainer {
+            val duplicates = LinkedHashMap<String, MutableList<ClassfileSource>>()
+            val owners = HashMap<String, IndexedClassfileSource>()
+
+            for (source in sources) {
+                for (name in source.names) {
+                    val first = owners.putIfAbsent(name, source)
+
+                    if (first != null) {
+                        duplicates.getOrPut(name) { mutableListOf(first.source) }.add(source.source)
                     }
                 }
             }
 
-            return ApplicationTypeContainer(types, duplicates.map { (k, v) -> Issue.DuplicateType(k, v.map { it.file.name }) })
+            return ApplicationTypeContainer(null, owners, duplicates.toIssues())
+        }
+
+        /**
+         * Indexes the sources on up to [parallelism] threads and creates a container,
+         * the types of which are parsed when they are first looked up.
+         */
+        fun lazy(sources: Iterable<ClassfileSource>, parallelism: Int = defaultParallelism()): ApplicationTypeContainer =
+            lazy(sources.toList().mapInParallel(parallelism, ::IndexedClassfileSource))
+
+        private fun Map<String, List<ClassfileSource>>.toIssues() = map { (name, sources) ->
+            // the first occurrence, which is the one that is used, is listed second
+            Issue.DuplicateType(name, (listOf(sources[1], sources[0]) + sources.drop(2)).map { it.file.name })
         }
     }
 }
@@ -114,7 +193,7 @@ class InspectedTypes(
             val type = if (boot != null && !boot.hidden) {
                 boot.type
             } else {
-                val shadowed = platform.provided.lookupPlatformType(name)?.let(::PlatformType) ?: appTypes.appTypes[name]
+                val shadowed = platform.provided.lookupPlatformType(name)?.let(::PlatformType) ?: appTypes.type(name)
 
                 if (boot != null && shadowed != null) boot.type else shadowed
             }
@@ -208,32 +287,69 @@ class InspectedTypes(
      */
     private fun isShadowed(type: ApplicationType) = lookupScalar(type.name) !== type
 
-    private fun loadedAppType(name: String) = appTypes.appTypes[name]?.takeUnless(::isShadowed)
+    private fun loadedAppType(name: String) = appTypes.type(name)?.takeUnless(::isShadowed)
 
     /**
+     * Parses the given types and their application supertypes, which are needed to compute their hierarchies.
+     */
+    private fun load(names: Collection<String>, loaded: MutableSet<String>, parallelism: Int) {
+        var batch = names.filter(loaded::add)
+
+        while (batch.isNotEmpty()) {
+            appTypes.load(batch, parallelism)
+
+            batch = batch.flatMap { name ->
+                appTypes.type(name)?.descriptor?.let { listOfNotNull(it.superName) + it.interfaces } ?: emptyList()
+            }.filter { it in appTypes.names && loaded.add(it) }
+        }
+    }
+
+    /**
+     * Application types are parsed as they are reached, level by level: the types of a level are parsed in parallel
+     * before they are examined.
+     *
      * @return the application types that are loaded at runtime, starting from the roots, i.e. excluding the types
      * that are not reachable from the roots and the types that are shadowed by boot or provided types
      */
-    fun reachableTypes(rootSelector: RootSelector): Collection<ApplicationType> {
-        val loaded = appTypes.appTypes.values.filterNot(::isShadowed)
+    @JvmOverloads
+    fun reachableTypes(rootSelector: RootSelector, parallelism: Int = defaultParallelism()): Collection<ApplicationType> {
+        val names = appTypes.names
+        val loaded = hashSetOf<String>()
 
-        if (rootSelector == RootSelector.All) {
-            return loaded
+        val rootsBySource = names.associateWith { rootSelector.isRoot(appTypes.source(it)!!) }
+
+        val roots = if (rootsBySource.values.any { it == null }) {
+            // the selector needs to see the types
+            load(names, loaded, parallelism)
+            names.filter { name -> appTypes.type(name)?.let(rootSelector::isRoot) == true }
         } else {
-            val reachable = hashMapOf<String, ApplicationType>()
-            val todo = LinkedList(loaded.filter(rootSelector::isRoot))
+            names.filter { rootsBySource[it] == true }
+        }
 
-            while (todo.isNotEmpty()) {
-                val next = todo.remove()
+        val reachable = LinkedHashMap<String, ApplicationType>()
+        val visited = hashSetOf<String>()
+        var level: Collection<String> = roots
 
-                if (reachable.put(next.name, next) == null) {
-                    todo.addAll(next.referencedTypes.mapNotNull(::loadedAppType))
-                    todo.addAll(hierarchy(next).presentSuperTypes().filterIsInstance<ApplicationType>())
+        while (level.isNotEmpty()) {
+            load(level, loaded, parallelism)
+
+            val next = LinkedHashSet<String>()
+
+            for (name in level) {
+                if (visited.add(name)) {
+                    val type = loadedAppType(name) ?: continue
+
+                    reachable[name] = type
+
+                    type.referencedTypes.filterTo(next) { it in names && it !in visited }
+                    hierarchy(type).presentSuperTypes().filterIsInstance<ApplicationType>().mapTo(next) { it.name }
                 }
             }
 
-            return reachable.values
+            level = next
         }
+
+        return reachable.values
     }
 
     val duplicateTypes: Collection<Issue.DuplicateType> get() = appTypes.duplicates

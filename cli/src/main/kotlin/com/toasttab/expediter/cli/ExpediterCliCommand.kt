@@ -32,7 +32,6 @@ import com.toasttab.expediter.ignore.Ignore
 import com.toasttab.expediter.issue.IssueOrder
 import com.toasttab.expediter.issue.IssueReport
 import com.toasttab.expediter.parser.TypeParsers
-import com.toasttab.expediter.provider.ClasspathApplicationTypesProvider
 import com.toasttab.expediter.provider.InMemoryPlatformTypeProvider
 import com.toasttab.expediter.provider.JvmTypeProvider
 import com.toasttab.expediter.provider.PlatformTypeLayers
@@ -41,6 +40,7 @@ import com.toasttab.expediter.provider.PlatformTypeProviderChain
 import com.toasttab.expediter.roots.RootSelector
 import com.toasttab.expediter.scanner.ClasspathScanner
 import com.toasttab.expediter.scanner.defaultParallelism
+import com.toasttab.expediter.types.ApplicationTypeContainer
 import com.toasttab.expediter.types.ClassfileSource
 import com.toasttab.expediter.types.ClassfileSourceType
 import protokt.v1.toasttab.expediter.v1.TypeDescriptors
@@ -148,7 +148,7 @@ class CheckCommand : CliktCommand(name = "check") {
     override fun run() {
         val issues = Expediter(
             ignore = Ignore.SpecificIssues(ignores()),
-            appTypes = ClasspathApplicationTypesProvider(sources.sources(), parallelism),
+            appTypes = ApplicationTypeContainer.lazy(sources.sources(), parallelism),
             platform = PlatformTypeLayers(boot = boot(), provided = provided()),
             rootSelector = RootSelector.ProjectClasses
         ).findIssues(parallelism)
