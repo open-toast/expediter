@@ -29,6 +29,8 @@ import com.toasttab.expediter.types.MethodAccessType
 import org.junit.jupiter.api.Test
 import strikt.api.expectThat
 import strikt.assertions.containsExactlyInAnyOrder
+import strikt.assertions.isEqualTo
+import strikt.assertions.isNotEmpty
 import java.io.File
 
 /**
@@ -324,5 +326,20 @@ class ExpediterIntegrationTest {
                 "com/toasttab/expediter/test/RemovedArrayElement"
             )
         )
+    }
+
+    @Test
+    fun `issues do not depend on the parallelism`() {
+        val sources = System.getProperty("test-classpath").split(':').map { ClassfileSource(File(it), ClassfileSourceType.UNKNOWN) }
+
+        fun issues(parallelism: Int) = JvmTypeProvider.forCurrentJvm().use { platform ->
+            Expediter(Ignore.NOTHING, ClasspathApplicationTypesProvider(sources, parallelism), platform).findIssues(parallelism)
+        }
+
+        val sequential = issues(1)
+
+        expectThat(sequential).isNotEmpty()
+        expectThat(issues(4)).isEqualTo(sequential)
+        expectThat(issues(64)).isEqualTo(sequential)
     }
 }

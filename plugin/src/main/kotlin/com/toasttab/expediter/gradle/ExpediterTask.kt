@@ -275,7 +275,7 @@ abstract class ExpediterTask @Inject constructor(objects: ObjectFactory) : Defau
                 provided = PlatformTypeProviderChain(provided)
             ),
             roots.selector,
-        ).findIssues().sortedWith(IssueOrder.CALLER)
+        ).findIssues(cache.get().parallelism).sortedWith(IssueOrder.CALLER)
 
         val issueReport = IssueReport(
             projectName.get(),

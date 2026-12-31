@@ -103,7 +103,7 @@ class CheckCommand : CliktCommand(name = "check") {
     ).multiple()
     private val projectName: String by option().default("project")
     private val parallelism: Int by option(
-        help = "Number of threads that parse class files, the number of available processors by default"
+        help = "Number of threads that parse class files and inspect types, the number of available processors by default"
     ).int().default(defaultParallelism())
 
     private fun ignores() = ignoresFiles.flatMap {
@@ -151,7 +151,7 @@ class CheckCommand : CliktCommand(name = "check") {
             appTypes = ClasspathApplicationTypesProvider(sources.sources(), parallelism),
             platform = PlatformTypeLayers(boot = boot(), provided = provided()),
             rootSelector = RootSelector.ProjectClasses
-        ).findIssues()
+        ).findIssues(parallelism)
 
         val issueReport = IssueReport(
             projectName,
