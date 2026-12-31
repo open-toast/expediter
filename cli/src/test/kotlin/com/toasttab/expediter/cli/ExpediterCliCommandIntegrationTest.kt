@@ -31,6 +31,7 @@ import strikt.api.expectThat
 import strikt.assertions.any
 import strikt.assertions.contains
 import strikt.assertions.doesNotContain
+import strikt.assertions.isEmpty
 import strikt.assertions.isEqualTo
 import strikt.assertions.isNotEmpty
 import java.io.ByteArrayOutputStream
@@ -56,7 +57,7 @@ class ExpediterCliCommandIntegrationTest {
             listOf("check") + libraryArgs + listOf(
                 "--project-classes", System.getProperty("classes"),
                 "--output", output.toString(),
-                "--jvm-platform", "8"
+                "--boot-jvm-version", "8"
             )
         )
 
@@ -74,6 +75,105 @@ class ExpediterCliCommandIntegrationTest {
     }
 
     @Test
+    fun `run on self with provided libraries`() {
+        val output = dir.resolve("expediter.json")
+
+        val libraryArgs = System.getProperty("libraries").split(File.pathSeparatorChar).flatMap {
+            listOf("--provided-libraries", it)
+        }
+
+        ExpediterCliCommand().main(
+            listOf("check") + libraryArgs + listOf(
+                "--project-classes", System.getProperty("classes"),
+                "--output", output.toString(),
+                "--boot-jvm-version", "8"
+            )
+        )
+
+        val report = output.inputStream().use {
+            IssueReport.fromJson(it)
+        }
+
+        // provided libraries resolve the references of the project classes but are not inspected themselves
+        expectThat(report.issues).isEmpty()
+    }
+
+    @Test
+    fun `run on self with boot libraries`() {
+        val output = dir.resolve("expediter.json")
+
+        val libraryArgs = System.getProperty("libraries").split(File.pathSeparatorChar).flatMap {
+            listOf("--boot-libraries", it)
+        }
+
+        ExpediterCliCommand().main(
+            listOf("check") + libraryArgs + listOf(
+                "--project-classes", System.getProperty("classes"),
+                "--output", output.toString(),
+                "--boot-jvm-version", "8"
+            )
+        )
+
+        val report = output.inputStream().use {
+            IssueReport.fromJson(it)
+        }
+
+        // libraries on the boot classpath resolve the references of the project classes but are not inspected themselves
+        expectThat(report.issues).isEmpty()
+    }
+
+    @Test
+    fun `deprecated platform options still work`() {
+        val jvmOutput = dir.resolve("expediter-jvm.json")
+        val descriptorsOutput = dir.resolve("expediter-descriptors.json")
+
+        val libraryArgs = System.getProperty("libraries").split(File.pathSeparatorChar).flatMap {
+            listOf("--libraries", it)
+        }
+
+        val sourceArgs = listOf("check") + libraryArgs + listOf("--project-classes", System.getProperty("classes"))
+
+        ExpediterCliCommand().main(sourceArgs + listOf("--output", jvmOutput.toString(), "--jvm-platform", "8"))
+
+        ExpediterCliCommand().main(
+            sourceArgs + listOf(
+                "--output", descriptorsOutput.toString(),
+                "--platform-descriptors", System.getProperty("android-descriptors")
+            )
+        )
+
+        expectThat(jvmOutput.inputStream().use { IssueReport.fromJson(it) }.issues).contains(
+            Issue.MissingType(
+                caller = "com/toasttab/expediter/provider/JvmTypeProvider\$SystemModulesTypeProvider",
+                target = "java/lang/module/ModuleFinder"
+            )
+        )
+
+        // android does not have the module system either
+        expectThat(descriptorsOutput.inputStream().use { IssueReport.fromJson(it) }.issues).contains(
+            Issue.MissingType(
+                caller = "com/toasttab/expediter/provider/JvmTypeProvider\$SystemModulesTypeProvider",
+                target = "java/lang/module/ModuleFinder"
+            )
+        )
+    }
+
+    @Test
+    fun `deprecated print option still works`() {
+        val captured = ByteArrayOutputStream()
+
+        ExpediterCliCommand(stdout = PrintStream(captured)).main(
+            arrayOf(
+                "print",
+                "--platform-descriptors",
+                System.getProperty("android-descriptors")
+            )
+        )
+
+        expectThat(captured.toString(Charsets.UTF_8)).contains("public final class android.Manifest")
+    }
+
+    @Test
     fun `run on self with descriptors`() {
         val output = dir.resolve("expediter.json")
 
@@ -85,7 +185,7 @@ class ExpediterCliCommandIntegrationTest {
             listOf("check") + libraryArgs + listOf(
                 "--project-classes", System.getProperty("classes"),
                 "--output", output.toString(),
-                "--platform-descriptors", System.getProperty("android-descriptors")
+                "--boot-descriptors", System.getProperty("android-descriptors")
             )
         )
 
@@ -119,7 +219,7 @@ class ExpediterCliCommandIntegrationTest {
                 System.getProperty("android-libraries"),
                 "--output",
                 output.toString(),
-                "--jvm-platform",
+                "--boot-jvm-version",
                 "11"
             )
         )
@@ -143,7 +243,7 @@ class ExpediterCliCommandIntegrationTest {
         ExpediterCliCommand(stdout = PrintStream(captured)).main(
             arrayOf(
                 "print",
-                "--platform-descriptors",
+                "--descriptors",
                 System.getProperty("android-descriptors")
             )
         )
@@ -185,7 +285,7 @@ class ExpediterCliCommandIntegrationTest {
         ExpediterCliCommand(stdout = PrintStream(captured)).main(
             arrayOf(
                 "print",
-                "--platform-descriptors",
+                "--descriptors",
                 output.toString()
             )
         )
@@ -217,7 +317,7 @@ class ExpediterCliCommandIntegrationTest {
                 System.getProperty("android-libraries"),
                 "--output",
                 output.toString(),
-                "--jvm-platform",
+                "--boot-jvm-version",
                 "11",
                 "--ignores-files",
                 ignoresFile.absolutePath
@@ -235,7 +335,7 @@ class ExpediterCliCommandIntegrationTest {
     }
 
     @Test
-    fun `print mode requires platform-descriptors`() {
+    fun `print mode requires descriptors`() {
         assertThrows<CliktError> {
             ExpediterCliCommand().parse(arrayOf("print"))
         }
@@ -279,7 +379,7 @@ class ExpediterCliCommandIntegrationTest {
                     "check",
                     "--project-classes",
                     System.getProperty("classes"),
-                    "--jvm-platform",
+                    "--boot-jvm-version",
                     "8"
                 )
             )
@@ -287,7 +387,7 @@ class ExpediterCliCommandIntegrationTest {
     }
 
     @Test
-    fun `check mode requires a platform`() {
+    fun `check mode requires a boot classpath`() {
         val output = dir.resolve("expediter.json")
 
         val error = assertThrows<IllegalStateException> {
@@ -302,6 +402,6 @@ class ExpediterCliCommandIntegrationTest {
             )
         }
 
-        expectThat(error.message!!).contains("jvm version or platform descriptors")
+        expectThat(error.message!!).contains("Must specify the boot classpath")
     }
 }

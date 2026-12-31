@@ -1,0 +1,13 @@
+plugins {
+    id 'base'
+    id 'com.toasttab.expediter'
+    id 'com.toasttab.testkit.coverage'
+}
+
+// there is neither a platform nor the java extension to infer the Java version from,
+// so the check falls back to the APIs of the Java version that runs the build
+expediter {
+    application {
+        file("classes")
+    }
+}

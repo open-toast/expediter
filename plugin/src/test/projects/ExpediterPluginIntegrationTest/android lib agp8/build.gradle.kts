@@ -30,7 +30,7 @@ expediter {
         }
     }
 
-    platform {
+    boot {
         android {
             sdk = 21
         }

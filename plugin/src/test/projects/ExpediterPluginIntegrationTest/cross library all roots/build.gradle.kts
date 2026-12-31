@@ -41,7 +41,7 @@ expediter {
         }
     }
 
-    platform {
+    boot {
         jvmVersion = 8
     }
 }

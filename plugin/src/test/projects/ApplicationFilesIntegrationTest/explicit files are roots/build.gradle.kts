@@ -30,7 +30,7 @@ expediter {
         file("build/classes/java/main")
     }
 
-    platform {
+    boot {
         jvmVersion = 8
     }
 }

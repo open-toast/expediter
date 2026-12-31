@@ -73,7 +73,10 @@ class PlatformLookupCacheTest {
             Issue.MissingType("app/B", "lib/Missing")
         )
 
-        expectThat(provider.lookups.toMap()).isEqualTo(mapOf("java/lang/Object" to 1, "lib/Missing" to 1))
+        // application types are looked up as well, because a platform type of the same name would take precedence
+        expectThat(provider.lookups.toMap()).isEqualTo(
+            mapOf("java/lang/Object" to 1, "lib/Missing" to 1, "app/A" to 1, "app/B" to 1)
+        )
     }
 }
 

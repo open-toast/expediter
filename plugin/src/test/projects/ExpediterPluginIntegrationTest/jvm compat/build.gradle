@@ -15,7 +15,7 @@ expediter {
         sourceSet("main")
     }
 
-    platform {
+    boot {
         jvmVersion = 8
     }
 }

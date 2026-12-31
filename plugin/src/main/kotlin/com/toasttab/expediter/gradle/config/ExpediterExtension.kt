@@ -53,6 +53,16 @@ abstract class ExpediterExtension(
         defaultChecks.application(configure)
     }
 
+    fun boot(configure: Action<BootSpec>) {
+        defaultChecks.boot(configure)
+    }
+
+    fun provided(configure: Action<ProvidedSpec>) {
+        defaultChecks.provided(configure)
+    }
+
+    @Deprecated(ExpediterCheckSpec.PLATFORM_DEPRECATION)
+    @Suppress("DEPRECATION")
     fun platform(configure: Action<PlatformSpec>) {
         defaultChecks.platform(configure)
     }
@@ -82,18 +92,36 @@ abstract class ExpediterExtension(
         }
     }
 
-    private fun ExpediterTask.configurePlatformClasses(spec: PlatformSpec) {
+    private fun descriptors(artifact: String) = project.configurations.detachedConfiguration(project.dependencies.create(artifact))
+
+    private fun ExpediterTask.configureBootClasses(spec: BootSpec) {
         jvmVersion = spec.jvmVersion
 
-        // the default platform, which is only used if the check does not configure any platform APIs
+        // the default boot classpath, which is only used if the check does not configure one
         project.extensions.findByType<JavaPluginExtension>()?.let { java ->
             inferredJvmVersion.set(project.provider { project.compiledJvmVersion(java) })
         }
 
         spec.androidSpec.run {
             if (sdk != null) {
-                // a detached configuration, so that multiple checks can each resolve their own descriptors
-                typeDescriptors.from(project.configurations.detachedConfiguration(project.dependencies.create(artifact())))
+                // detached configurations, so that multiple checks can each resolve their own descriptors
+                typeDescriptors.from(descriptors(artifact()))
+
+                val hidden = hiddenArtifact()
+
+                if (hidden == null) {
+                    for (library in libraryArtifacts()) {
+                        providedTypeDescriptors.from(descriptors(library))
+                    }
+                } else if (libraries.isNotEmpty()) {
+                    // At this API level, the shared libraries are a part of the boot classpath, but their classes are hidden.
+                    // An application that requests the libraries can count on these classes at every API level.
+                    typeDescriptors.from(descriptors(hidden))
+                } else {
+                    // older versions of the descriptors do not describe the hidden classes
+                    hiddenTypeDescriptors.from(descriptors(hidden).incoming.artifactView { lenient(true) }.files)
+                    expectedHiddenTypeDescriptors.set(hidden)
+                }
             }
         }
 
@@ -110,8 +138,48 @@ abstract class ExpediterExtension(
         }
 
         for (conf in spec.configurations) {
-            platformArtifactCollection(selector.artifacts(conf))
+            bootArtifactCollection(selector.artifacts(conf))
         }
+    }
+
+    private fun ExpediterTask.configureProvidedClasses(spec: ProvidedSpec, application: ApplicationSpec) {
+        for (conf in spec.configurations) {
+            providedArtifactCollection(selector.artifacts(conf))
+        }
+
+        for (conf in spec.expediterConfigurations) {
+            providedTypeDescriptors.from(project.configurations.getByName(conf))
+        }
+
+        for (conf in spec.animalSnifferConfigurations) {
+            providedAnimalSnifferSignatures.from(project.configurations.getByName(conf))
+        }
+
+        if (spec.dependencies) {
+            if (application.configurations.isNotEmpty()) {
+                throw GradleException(
+                    "provided { dependencies() } treats the dependencies of the project as provided and cannot be combined " +
+                        "with application { configuration(...) }."
+                )
+            }
+
+            // the dependencies of android variants are added once the variants are known
+            for (sourceSetName in application.sourceSets) {
+                providedArtifactCollection(selector.artifacts(project.sourceSet(sourceSetName).runtimeClasspathConfigurationName))
+            }
+        }
+    }
+
+    /**
+     * Before the boot classpath and provided libraries were told apart, a platform that only consisted of jars
+     * replaced the default JVM APIs. The jars are now provided, but the default JVM APIs are still left out.
+     */
+    private fun ExpediterTask.configureLegacyPlatformClasses(spec: PlatformSpec) {
+        for (conf in spec.configurations) {
+            providedArtifactCollection(selector.artifacts(conf))
+        }
+
+        defaultBoot = spec.configurations.isEmpty()
     }
 
     /**
@@ -131,8 +199,13 @@ abstract class ExpediterExtension(
                 usesService(sharedCache)
                 cache.set(sharedCache)
 
-                configureApplicationClasses(spec.application.orDefaultIfEmpty())
-                configurePlatformClasses(spec.platform)
+                val application = spec.application.orDefaultIfEmpty(withDependencies = !spec.provided.dependencies)
+
+                configureApplicationClasses(application)
+                configureBootClasses(spec.boot)
+                configureProvidedClasses(spec.provided, application)
+                @Suppress("DEPRECATION")
+                configureLegacyPlatformClasses(spec.platform)
 
                 ignore = spec.ignoreSpec.buildIgnore()
 
@@ -147,7 +220,7 @@ abstract class ExpediterExtension(
                 projectName.set(project.name)
             }
 
-            project.configureAndroidOutputs(task, selector) { spec.application.androidSpec }
+            project.configureAndroidOutputs(task, selector, { spec.provided.dependencies }) { spec.application.androidSpec }
         }
     }
 
