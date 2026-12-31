@@ -23,6 +23,8 @@ import com.toasttab.expediter.provider.ApplicationTypesProvider
 import com.toasttab.expediter.provider.PlatformTypeLayers
 import com.toasttab.expediter.provider.PlatformTypeProvider
 import com.toasttab.expediter.roots.RootSelector
+import com.toasttab.expediter.scanner.defaultParallelism
+import com.toasttab.expediter.scanner.mapInParallel
 import com.toasttab.expediter.types.ApplicationType
 import com.toasttab.expediter.types.ApplicationTypeContainer
 import com.toasttab.expediter.types.InspectedTypes
@@ -39,6 +41,7 @@ import protokt.v1.toasttab.expediter.v1.AccessDeclaration
 import protokt.v1.toasttab.expediter.v1.MemberDescriptor
 import protokt.v1.toasttab.expediter.v1.TypeExtensibility
 import protokt.v1.toasttab.expediter.v1.TypeFlavor
+import java.util.concurrent.ConcurrentHashMap
 
 class Expediter(
     private val ignore: Ignore,
@@ -72,7 +75,7 @@ class Expediter(
     }
 
     // members of each type indexed by their symbolic references, built on first use
-    private val memberIndex = hashMapOf<Type, Map<MemberSymbolicReference, MemberDescriptor>>()
+    private val memberIndex = ConcurrentHashMap<Type, Map<MemberSymbolicReference, MemberDescriptor>>()
 
     private fun members(type: Type) = memberIndex.getOrPut(type) {
         val members = hashMapOf<MemberSymbolicReference, MemberDescriptor>()
@@ -199,12 +202,23 @@ class Expediter(
 
     private fun flavor(type: String) = (inspectedTypes.resolveHierarchy(type) as? ResolvedTypeHierarchy)?.type?.descriptor?.flavor
 
-    fun findIssues(): Set<Issue> {
-        return (
-            inspectedTypes.reachableTypes(rootSelector).flatMap { appType ->
-                findIssues(appType)
-            } + inspectedTypes.duplicateTypes
-            ).filter { !ignore.ignore(it) }
+    /**
+     * @param parallelism the number of threads that inspect the application types; 1 inspects them
+     * on the calling thread. The platform type providers must be safe to call from multiple threads otherwise.
+     */
+    @JvmOverloads
+    fun findIssues(parallelism: Int = defaultParallelism()): Set<Issue> {
+        val reachable = inspectedTypes.reachableTypes(rootSelector)
+
+        // types are inspected in batches that are small enough to even out the differences between them
+        val batches = reachable.chunked(maxOf(1, reachable.size / (parallelism * BATCHES_PER_THREAD) + 1))
+
+        val issues = batches.mapInParallel(parallelism) { batch ->
+            batch.flatMap(::findIssues)
+        }.flatten()
+
+        return (issues + inspectedTypes.duplicateTypes)
+            .filter { !ignore.ignore(it) }
             .toSet()
     }
 
@@ -271,6 +285,8 @@ class Expediter(
         }
     }
 }
+private const val BATCHES_PER_THREAD = 16
+
 private fun MemberAccess.isStaticOrSpecialMethodAccess() = accessType == MethodAccessType.STATIC || accessType == MethodAccessType.SPECIAL
 
 private class MemberWithDeclaringType(

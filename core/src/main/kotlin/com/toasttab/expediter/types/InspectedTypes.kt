@@ -76,7 +76,9 @@ class InspectedTypes(
 
     // Keyed by type rather than by name, because an application type and the platform type
     // that shadows it share the same name but have different hierarchies.
-    private val hierarchyCache: MutableMap<Type, TypeHierarchy> = hashMapOf()
+    // Hierarchies are computed recursively, so they are put into the cache rather than computed in place;
+    // threads that race for the same type compute equal hierarchies.
+    private val hierarchyCache: ConcurrentMap<Type, TypeHierarchy> = ConcurrentHashMap()
 
     private class BootType(val type: PlatformType, val hidden: Boolean)
 

@@ -55,7 +55,10 @@ abstract class ApplicationTypeCache : BuildService<ApplicationTypeCache.Paramete
         val parallelism: Property<Int>
     }
 
-    private val parallelism by lazy { parameters.parallelism.getOrElse(defaultParallelism()) }
+    /**
+     * The number of threads that parse sources and inspect types.
+     */
+    val parallelism by lazy { parameters.parallelism.getOrElse(defaultParallelism()) }
 
     private val types = ConcurrentHashMap<ClassfileSource, List<ApplicationType>>()
     private val containers = ConcurrentHashMap<Classpath, ApplicationTypeContainer>()
