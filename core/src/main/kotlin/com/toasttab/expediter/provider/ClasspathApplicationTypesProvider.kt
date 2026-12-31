@@ -15,14 +15,19 @@
 
 package com.toasttab.expediter.provider
 
+import com.toasttab.expediter.parser.StringInterner
 import com.toasttab.expediter.parser.TypeParsers
 import com.toasttab.expediter.scanner.ClasspathScanner
 import com.toasttab.expediter.types.ClassfileSource
 
-class ClasspathApplicationTypesProvider(
-    elements: Iterable<ClassfileSource>
+class ClasspathApplicationTypesProvider @JvmOverloads constructor(
+    elements: Iterable<ClassfileSource>,
+    /**
+     * Shares the strings of the parsed types. Providers whose types are held at the same time should share an interner.
+     */
+    private val interner: StringInterner = StringInterner()
 ) : ApplicationTypesProvider {
     private val scanner = ClasspathScanner(elements)
 
-    override fun types() = scanner.scan(TypeParsers::applicationType)
+    override fun types() = scanner.scan { stream, source -> TypeParsers.applicationType(stream, source, interner) }
 }
