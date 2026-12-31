@@ -41,7 +41,12 @@ import java.io.InputStream
 
 object TypeParsers {
     // debug information and stack map frames are never inspected, so there is no need to decode them
-    fun applicationType(stream: InputStream, source: ClassfileSource) = ApplicationTypeParser(source).apply {
+    fun applicationType(stream: InputStream, source: ClassfileSource) = applicationType(stream, source, StringInterner())
+
+    /**
+     * Parses a class file, sharing the strings of the type with the other types that are parsed with the same [interner].
+     */
+    fun applicationType(stream: InputStream, source: ClassfileSource, interner: StringInterner) = ApplicationTypeParser(source, interner).apply {
         ClassReader(stream).accept(this, SKIP_DEBUG or SKIP_FRAMES)
     }.get()
 
@@ -51,13 +56,37 @@ object TypeParsers {
     }.get()
 }
 
-private class ApplicationTypeParser(private val source: ClassfileSource) : ClassVisitor(ASM9, TypeDescriptorParser()) {
+private class ApplicationTypeParser(private val source: ClassfileSource, private val interner: StringInterner) : ClassVisitor(ASM9, TypeDescriptorParser(interner)) {
     private val refs: MutableSet<MemberAccess> = hashSetOf()
     private val referencedTypes: MutableSet<String> = hashSetOf()
     private val interfaceMethodOwners: MutableSet<String> = hashSetOf()
     private val classMethodOwners: MutableSet<String> = hashSetOf()
 
-    fun get() = ApplicationType((cv as TypeDescriptorParser).get(), refs, referencedTypes, source, interfaceMethodOwners, classMethodOwners)
+    // The sets are copied into compact immutable sets, which take a fraction of the memory of hash sets.
+    fun get() = ApplicationType(
+        (cv as TypeDescriptorParser).get(),
+        java.util.Set.copyOf(refs),
+        java.util.Set.copyOf(referencedTypes),
+        source,
+        java.util.Set.copyOf(interfaceMethodOwners),
+        java.util.Set.copyOf(classMethodOwners)
+    )
+
+    // Canonical instances of the strings of this class. The reader returns the same instance for the same constant,
+    // so looking them up by identity avoids interning the same string for every instruction that refers to it.
+    private val interned = java.util.IdentityHashMap<String, String>()
+
+    private fun intern(s: String): String = interned.getOrPut(s) { interner.intern(s) }
+
+    private fun reference(type: String) {
+        referencedTypes.add(interner.intern(type))
+    }
+
+    private fun reference(types: Collection<String>) {
+        for (type in types) {
+            reference(type)
+        }
+    }
 
     // The same descriptors and type names are referenced over and over within a class, e.g. by every call of a method.
     // Each of them is only parsed the first time it is seen.
@@ -66,13 +95,13 @@ private class ApplicationTypeParser(private val source: ClassfileSource) : Class
 
     private fun referenceMethodDescriptor(descriptor: String) {
         if (seenDescriptors.add(descriptor)) {
-            referencedTypes.addAll(SignatureParser.parseMethod(descriptor).referencedTypes())
+            reference(SignatureParser.parseMethod(descriptor).referencedTypes())
         }
     }
 
     private fun referenceTypeDescriptor(descriptor: String) {
         if (seenDescriptors.add(descriptor)) {
-            referencedTypes.addAll(SignatureParser.parseType(descriptor).referencedTypes())
+            reference(SignatureParser.parseType(descriptor).referencedTypes())
         }
     }
 
@@ -83,9 +112,9 @@ private class ApplicationTypeParser(private val source: ClassfileSource) : Class
     private fun referenceInternalType(type: String) {
         if (seenInternalTypes.add(type)) {
             if (type.startsWith('[')) {
-                referencedTypes.addAll(SignatureParser.parseInternalType(type).referencedTypes())
+                reference(SignatureParser.parseInternalType(type).referencedTypes())
             } else {
-                referencedTypes.add(type)
+                reference(type)
             }
         }
     }
@@ -139,9 +168,9 @@ private class ApplicationTypeParser(private val source: ClassfileSource) : Class
 
                 refs.add(
                     MemberAccess.MethodAccess(
-                        owner,
+                        intern(owner),
                         null,
-                        MemberSymbolicReference(name, descriptor),
+                        MemberSymbolicReference(intern(name), intern(descriptor)),
                         invokeType
                     )
                 )
@@ -152,9 +181,9 @@ private class ApplicationTypeParser(private val source: ClassfileSource) : Class
 
                 // whether the constant pool entry is an InterfaceMethodref or a Methodref
                 if (isInterface) {
-                    interfaceMethodOwners.add(owner)
+                    interfaceMethodOwners.add(intern(owner))
                 } else {
-                    classMethodOwners.add(owner)
+                    classMethodOwners.add(intern(owner))
                 }
             }
 
@@ -167,9 +196,9 @@ private class ApplicationTypeParser(private val source: ClassfileSource) : Class
 
                 refs.add(
                     MemberAccess.FieldAccess(
-                        owner,
+                        intern(owner),
                         null,
-                        MemberSymbolicReference(name, descriptor),
+                        MemberSymbolicReference(intern(name), intern(descriptor)),
                         type
                     )
                 )
@@ -206,21 +235,22 @@ private class ApplicationTypeParser(private val source: ClassfileSource) : Class
             }
 
             private fun visitHandle(handle: Handle) {
-                val ref = MemberSymbolicReference(handle.name, handle.desc)
+                val ref = MemberSymbolicReference(intern(handle.name), intern(handle.desc))
+                val owner = intern(handle.owner)
 
                 when (handle.tag) {
                     Opcodes.H_GETFIELD, Opcodes.H_PUTFIELD ->
-                        refs.add(MemberAccess.FieldAccess(handle.owner, null, ref, FieldAccessType.INSTANCE))
+                        refs.add(MemberAccess.FieldAccess(owner, null, ref, FieldAccessType.INSTANCE))
                     Opcodes.H_GETSTATIC, Opcodes.H_PUTSTATIC ->
-                        refs.add(MemberAccess.FieldAccess(handle.owner, null, ref, FieldAccessType.STATIC))
+                        refs.add(MemberAccess.FieldAccess(owner, null, ref, FieldAccessType.STATIC))
                     Opcodes.H_INVOKEVIRTUAL ->
-                        refs.add(MemberAccess.MethodAccess(handle.owner, null, ref, MethodAccessType.VIRTUAL))
+                        refs.add(MemberAccess.MethodAccess(owner, null, ref, MethodAccessType.VIRTUAL))
                     Opcodes.H_INVOKESTATIC ->
-                        refs.add(MemberAccess.MethodAccess(handle.owner, null, ref, MethodAccessType.STATIC))
+                        refs.add(MemberAccess.MethodAccess(owner, null, ref, MethodAccessType.STATIC))
                     Opcodes.H_INVOKESPECIAL, Opcodes.H_NEWINVOKESPECIAL ->
-                        refs.add(MemberAccess.MethodAccess(handle.owner, null, ref, MethodAccessType.SPECIAL))
+                        refs.add(MemberAccess.MethodAccess(owner, null, ref, MethodAccessType.SPECIAL))
                     Opcodes.H_INVOKEINTERFACE ->
-                        refs.add(MemberAccess.MethodAccess(handle.owner, null, ref, MethodAccessType.INTERFACE))
+                        refs.add(MemberAccess.MethodAccess(owner, null, ref, MethodAccessType.INTERFACE))
                 }
 
                 if (handle.tag <= Opcodes.H_PUTSTATIC) {
@@ -256,7 +286,9 @@ private class ApplicationTypeParser(private val source: ClassfileSource) : Class
     }
 }
 
-private class TypeDescriptorParser : ClassVisitor(ASM9) {
+private class TypeDescriptorParser(private val interner: StringInterner? = null) : ClassVisitor(ASM9) {
+    private fun intern(s: String) = interner?.intern(s) ?: s
+
     private val builder = TypeDescriptor.Builder()
     private val methods = mutableListOf<MemberDescriptor>()
     private val fields = mutableListOf<MemberDescriptor>()
@@ -276,12 +308,12 @@ private class TypeDescriptorParser : ClassVisitor(ASM9) {
         superName: String?,
         interfaces: Array<out String>
     ) {
-        builder.name = name
-        builder.superName = superName
+        builder.name = intern(name)
+        builder.superName = superName?.let(::intern)
         builder.flavor = AttributeParser.flavor(access)
         builder.extensibility = AttributeParser.extensibility(access)
         builder.protection = AttributeParser.protection(access)
-        builder.interfaces = interfaces.toList()
+        builder.interfaces = interfaces.map(::intern)
     }
 
     override fun visitMethod(
@@ -294,8 +326,8 @@ private class TypeDescriptorParser : ClassVisitor(ASM9) {
         methods.add(
             MemberDescriptor {
                 ref = SymbolicReference {
-                    this.name = name
-                    this.signature = descriptor
+                    this.name = intern(name)
+                    this.signature = intern(descriptor)
                 }
                 declaration = AttributeParser.declaration(access)
                 protection = AttributeParser.protection(access)
@@ -315,8 +347,8 @@ private class TypeDescriptorParser : ClassVisitor(ASM9) {
         fields.add(
             MemberDescriptor {
                 ref = SymbolicReference {
-                    this.name = name
-                    this.signature = descriptor
+                    this.name = intern(name)
+                    this.signature = intern(descriptor)
                 }
                 declaration = AttributeParser.declaration(access)
                 protection = AttributeParser.protection(access)

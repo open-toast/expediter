@@ -15,6 +15,7 @@
 
 package com.toasttab.expediter.gradle.service
 
+import com.toasttab.expediter.parser.StringInterner
 import com.toasttab.expediter.provider.ClasspathApplicationTypesProvider
 import com.toasttab.expediter.provider.JvmTypeProvider
 import com.toasttab.expediter.provider.PlatformTypeProvider
@@ -58,6 +59,9 @@ abstract class ApplicationTypeCache : BuildService<ApplicationTypeCache.Paramete
     private val parallelism by lazy { parameters.parallelism.getOrElse(defaultParallelism()) }
 
     private val types = ConcurrentHashMap<ClassfileSource, List<ApplicationType>>()
+
+    // strings are shared by all the sources that are parsed during a build
+    private val interner = StringInterner()
     private val containers = ConcurrentHashMap<Classpath, ApplicationTypeContainer>()
     private val jvmPlatforms = ConcurrentHashMap<Int, JvmTypeProvider>()
 
@@ -82,6 +86,6 @@ abstract class ApplicationTypeCache : BuildService<ApplicationTypeCache.Paramete
     }
 
     private fun types(source: ClassfileSource) = types.computeIfAbsent(source) {
-        ClasspathApplicationTypesProvider(listOf(it), parallelism = 1).types()
+        ClasspathApplicationTypesProvider(listOf(it), parallelism = 1, interner = interner).types()
     }
 }

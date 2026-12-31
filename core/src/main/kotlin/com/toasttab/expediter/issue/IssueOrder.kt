@@ -15,11 +15,17 @@
 
 package com.toasttab.expediter.issue
 
+/**
+ * Both orders are total: issues that are otherwise equal are ordered by their descriptions,
+ * so that a sorted report does not depend on the order in which the issues were found.
+ */
 object IssueOrder {
     val CALLER: Comparator<Issue> = compareBy({
         it.caller
     }, {
         it.target
+    }, {
+        it.toString()
     })
 
     val TYPE: Comparator<Issue> = compareBy({
@@ -28,5 +34,7 @@ object IssueOrder {
         it.target
     }, {
         it.caller
+    }, {
+        it.toString()
     })
 }
