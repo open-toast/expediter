@@ -43,7 +43,11 @@ class ApplicationType(
     /**
      * Types whose methods are invoked via class method references, i.e. the types that the code expects to be classes.
      */
-    val classMethodOwners: Set<String> = emptySet()
+    val classMethodOwners: Set<String> = emptySet(),
+    /**
+     * The versions of the platform that the type and its members declare to require, e.g. with `@RequiresApi`.
+     */
+    val versionRequirements: VersionRequirements = VersionRequirements.NONE
 ) : Type {
     override fun toString() = "ApplicationType[$name]"
 }
@@ -53,3 +57,48 @@ class PlatformType(
 ) : Type
 
 val TypeDescriptor.members: Sequence<MemberDescriptor> get() = fields.asSequence() + methods.asSequence()
+
+/**
+ * The versions of the platform, e.g. Android API levels, that an application type and its members declare to require.
+ * The code that requires a version only runs on that version or later.
+ */
+class VersionRequirements(
+    /**
+     * The version that the type itself declares to require.
+     */
+    val type: Int? = null,
+    /**
+     * The type that lexically encloses this type, if any. A nested type requires what its enclosing type requires.
+     */
+    val enclosingType: String? = null,
+    /**
+     * The method of [enclosingType] that this type is declared in, if this is a local or an anonymous type.
+     */
+    val enclosingMethod: MemberSymbolicReference? = null,
+    /**
+     * The versions that the methods and fields of the type require, on top of what the type requires.
+     */
+    val members: Map<MemberSymbolicReference, Int> = emptyMap(),
+    /**
+     * The references that the type makes, split up by the version that the referring member requires.
+     * Empty if no member requires a version, in which case [ApplicationType.memberAccess]
+     * and [ApplicationType.referencedTypes] are the only scope.
+     */
+    val scopes: List<VersionScope> = emptyList()
+) {
+    companion object {
+        val NONE = VersionRequirements()
+    }
+}
+
+/**
+ * The references made by the members of a type that require the same version of the platform.
+ */
+class VersionScope(
+    /**
+     * The version that the members require, or `null` for the members that do not require any.
+     */
+    val version: Int?,
+    val memberAccess: Set<MemberAccess>,
+    val referencedTypes: Set<String>
+)
