@@ -30,10 +30,24 @@ enum TypeExtensibility {
   TYPE_EXTENSIBILITY_NOT_FINAL = 2;
 }
 
+// An inclusive range of versions of the platform, e.g. Android API levels.
+message VersionRange {
+  // The first version of the range. Zero if the range starts at the earliest described version.
+  int32 first = 1;
+
+  // The last version of the range. Zero if the range ends at the latest described version.
+  int32 last = 2;
+}
+
 message MemberDescriptor {
   SymbolicReference ref = 1 [(protokt.v1.property).generate_non_null_accessor = true];
   AccessProtection protection = 2;
   AccessDeclaration declaration = 3;
+
+  // The versions, among the versions of the declaring type, in which the member is declared as described.
+  // If empty, the member is declared in every version of the type. A member whose protection or declaration
+  // changes is described once per variation, with disjoint versions.
+  repeated VersionRange versions = 4;
 }
 
 message SymbolicReference {
@@ -53,9 +67,33 @@ message TypeDescriptor {
   AccessProtection protection = 6;
   TypeFlavor flavor = 7;
   TypeExtensibility extensibility = 8;
+
+  // The versions in which the type exists. If empty, the type exists in every described version.
+  repeated VersionRange versions = 9;
+
+  // The versions in which the supertypes or the attributes of the type differ from the ones above.
+  repeated TypeVariant variants = 10;
+}
+
+// Describes a type in the versions where its supertypes or attributes differ from its primary description.
+// All fields replace their counterparts in the type descriptor.
+message TypeVariant {
+  // The versions, among the versions of the type, that this variant describes. Never empty.
+  repeated VersionRange versions = 1;
+
+  optional string super_name = 2;
+  repeated string interfaces = 3;
+
+  AccessProtection protection = 4;
+  TypeFlavor flavor = 5;
+  TypeExtensibility extensibility = 6;
 }
 
 message TypeDescriptors {
   string description = 1;
   repeated TypeDescriptor types = 2;
+
+  // The versions of the platform that the types are described in, in ascending order.
+  // If empty, the descriptors are not versioned, and every type and member is always present.
+  repeated int32 versions = 3;
 }
