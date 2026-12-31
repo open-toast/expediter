@@ -17,12 +17,14 @@ package com.toasttab.expediter.provider
 
 import com.toasttab.expediter.parser.TypeParsers
 import com.toasttab.expediter.scanner.ClasspathScanner
+import com.toasttab.expediter.scanner.defaultParallelism
 import com.toasttab.expediter.types.ClassfileSource
 
-class ClasspathApplicationTypesProvider(
-    elements: Iterable<ClassfileSource>
+class ClasspathApplicationTypesProvider @JvmOverloads constructor(
+    elements: Iterable<ClassfileSource>,
+    parallelism: Int = defaultParallelism()
 ) : ApplicationTypesProvider {
-    private val scanner = ClasspathScanner(elements)
+    private val scanner = ClasspathScanner(elements, parallelism)
 
     override fun types() = scanner.scan(TypeParsers::applicationType)
 }

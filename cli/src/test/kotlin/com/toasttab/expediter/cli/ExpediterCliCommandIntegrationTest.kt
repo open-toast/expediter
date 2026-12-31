@@ -86,7 +86,8 @@ class ExpediterCliCommandIntegrationTest {
             listOf("check") + libraryArgs + listOf(
                 "--project-classes", System.getProperty("classes"),
                 "--output", output.toString(),
-                "--boot-jvm-version", "8"
+                "--boot-jvm-version", "8",
+                "--parallelism", "1"
             )
         )
 

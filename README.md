@@ -396,6 +396,15 @@ expediter {
 }
 ```
 
+## Parallelism
+
+Class files are parsed in parallel. The number of threads defaults to the maximum number of Gradle workers and can
+be changed for the whole build with the `expediter.parallelism` Gradle property, e.g. in `gradle.properties`.
+
+```properties
+expediter.parallelism=4
+```
+
 ## Executing multiple checks
 
 Expediter can execute checks for multiple combinations of application, boot, and provided classes within the same 
@@ -441,7 +450,7 @@ java -jar cli-<version>-all.jar check \
   --output=expediter.json
 ```
 
-The boot classpath is `--boot-jvm-version=<version>`, `--boot-descriptors=<file>` pointing to a gzipped `TypeDescriptors` proto file (the same format produced by `describe`), `--boot-libraries=<jar>`, or a combination of them. Provided classes, which are not inspected, can be added with `--provided-libraries=<jar>` and `--provided-descriptors=<file>`. The older `--jvm-platform` and `--platform-descriptors` options are deprecated in favor of `--boot-jvm-version` and `--boot-descriptors`. Known issues can be suppressed with one or more `--ignores-files` arguments.
+The boot classpath is `--boot-jvm-version=<version>`, `--boot-descriptors=<file>` pointing to a gzipped `TypeDescriptors` proto file (the same format produced by `describe`), `--boot-libraries=<jar>`, or a combination of them. Provided classes, which are not inspected, can be added with `--provided-libraries=<jar>` and `--provided-descriptors=<file>`. The older `--jvm-platform` and `--platform-descriptors` options are deprecated in favor of `--boot-jvm-version` and `--boot-descriptors`. Known issues can be suppressed with one or more `--ignores-files` arguments. Class files are parsed on as many threads as there are processors, which can be changed with `--parallelism=<threads>`.
 
 ### `describe`
 
