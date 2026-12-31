@@ -210,6 +210,17 @@ class Expediter(
     fun findIssues(parallelism: Int = defaultParallelism()): Set<Issue> {
         val reachable = inspectedTypes.reachableTypes(rootSelector)
 
+        // Which type of a circular hierarchy is reported as circular depends on the order in which hierarchies
+        // are resolved, so they are all resolved here, in the order of the types, before the types are inspected
+        // in parallel. The lookups are cached, which leaves the resolution of members to the parallel part.
+        for (type in reachable) {
+            inspectedTypes.resolveHierarchy(type)
+
+            for (referenced in type.referencedTypes) {
+                inspectedTypes.resolveHierarchy(referenced)
+            }
+        }
+
         // types are inspected in batches that are small enough to even out the differences between them
         val batches = reachable.chunked(maxOf(1, reachable.size / (parallelism * BATCHES_PER_THREAD) + 1))
 
