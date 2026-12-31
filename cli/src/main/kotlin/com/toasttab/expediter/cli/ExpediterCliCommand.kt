@@ -16,14 +16,17 @@
 package com.toasttab.expediter.cli
 
 import com.github.ajalt.clikt.core.CliktCommand
+import com.github.ajalt.clikt.core.UsageError
 import com.github.ajalt.clikt.core.main
 import com.github.ajalt.clikt.core.subcommands
 import com.github.ajalt.clikt.parameters.groups.OptionGroup
 import com.github.ajalt.clikt.parameters.groups.provideDelegate
 import com.github.ajalt.clikt.parameters.options.default
+import com.github.ajalt.clikt.parameters.options.deprecated
 import com.github.ajalt.clikt.parameters.options.multiple
 import com.github.ajalt.clikt.parameters.options.option
 import com.github.ajalt.clikt.parameters.options.required
+import com.github.ajalt.clikt.parameters.types.int
 import com.toasttab.expediter.Expediter
 import com.toasttab.expediter.ignore.Ignore
 import com.toasttab.expediter.issue.IssueOrder
@@ -54,10 +57,14 @@ class SourcesOptions : OptionGroup("Source Options") {
             libraries.map { ClassfileSource(File(it), ClassfileSourceType.EXTERNAL_DEPENDENCY) }
 }
 
-private fun readPlatformDescriptors(file: File): TypeDescriptors =
+private fun readDescriptors(file: File): TypeDescriptors =
     GZIPInputStream(file.inputStream().buffered()).use {
         TypeDescriptors.deserialize(it)
     }
+
+private fun CliktCommand.warnDeprecated(option: String, replacement: String) {
+    echo("WARNING: $option is deprecated, use $replacement", err = true)
+}
 
 class ExpediterCliCommand(
     stdout: PrintStream = System.out
@@ -73,8 +80,20 @@ class CheckCommand : CliktCommand(name = "check") {
     private val sources by SourcesOptions()
     private val output: String by option(help = "Output file for the issue report").required()
     private val ignoresFiles: List<String> by option().multiple()
-    private val jvmPlatform: String? by option()
-    private val platformDescriptors: String? by option(help = "Gzipped TypeDescriptors proto file")
+    private val bootJvmVersion: Int? by option(
+        help = "Version of the JVM, the APIs of which are the boot classpath"
+    ).int()
+    private val bootLibraries: List<String> by option(
+        help = "Library on the boot classpath, e.g. android.jar"
+    ).multiple()
+    private val bootDescriptors: List<String> by option(
+        help = "Gzipped TypeDescriptors proto file of the boot classpath"
+    ).multiple()
+    private val jvmPlatform: Int? by option(help = "Deprecated, use --boot-jvm-version")
+        .int()
+        .deprecated(null)
+    private val platformDescriptors: String? by option(help = "Deprecated, use --boot-descriptors")
+        .deprecated(null)
     private val providedLibraries: List<String> by option(
         help = "Library that the runtime environment provides; its classes are not inspected"
     ).multiple()
@@ -89,34 +108,38 @@ class CheckCommand : CliktCommand(name = "check") {
         }
     }.toSet()
 
-    private fun boot(): PlatformTypeProvider {
-        val jvm = jvmPlatform?.let(String::toInt)
-        val platformFile = platformDescriptors?.let(::File)
+    private fun libraries(libraries: List<String>): List<PlatformTypeProvider> = if (libraries.isEmpty()) {
+        emptyList()
+    } else {
+        val sources = libraries.map { ClassfileSource(File(it), ClassfileSourceType.EXTERNAL_DEPENDENCY) }
 
-        return if (jvm != null) {
-            JvmTypeProvider.forTarget(jvm)
-        } else if (platformFile != null) {
-            InMemoryPlatformTypeProvider(readPlatformDescriptors(platformFile).types)
-        } else {
-            error("Must specify either jvm version or platform descriptors")
-        }
+        listOf(InMemoryPlatformTypeProvider(ClasspathScanner(sources).scan { stream, _ -> TypeParsers.typeDescriptor(stream) }))
     }
 
-    private fun provided(): PlatformTypeProvider {
-        val providers = mutableListOf<PlatformTypeProvider>()
+    private fun descriptors(descriptors: List<String>): List<PlatformTypeProvider> =
+        descriptors.map { InMemoryPlatformTypeProvider(readDescriptors(File(it)).types) }
 
-        if (providedLibraries.isNotEmpty()) {
-            val libraries = providedLibraries.map { ClassfileSource(File(it), ClassfileSourceType.EXTERNAL_DEPENDENCY) }
-
-            providers.add(
-                InMemoryPlatformTypeProvider(ClasspathScanner(libraries).scan { stream, _ -> TypeParsers.typeDescriptor(stream) })
-            )
+    private fun boot(): PlatformTypeProvider {
+        if (jvmPlatform != null) {
+            warnDeprecated("--jvm-platform", "--boot-jvm-version")
         }
 
-        providedDescriptors.mapTo(providers) { InMemoryPlatformTypeProvider(readPlatformDescriptors(File(it)).types) }
+        if (platformDescriptors != null) {
+            warnDeprecated("--platform-descriptors", "--boot-descriptors")
+        }
+
+        val jvm = listOfNotNull(bootJvmVersion ?: jvmPlatform).map(JvmTypeProvider::forTarget)
+        val providers = jvm + libraries(bootLibraries) + descriptors(bootDescriptors + listOfNotNull(platformDescriptors))
+
+        if (providers.isEmpty()) {
+            error("Must specify the boot classpath with --boot-jvm-version, --boot-libraries, or --boot-descriptors")
+        }
 
         return PlatformTypeProviderChain(providers)
     }
+
+    private fun provided(): PlatformTypeProvider =
+        PlatformTypeProviderChain(libraries(providedLibraries) + descriptors(providedDescriptors))
 
     override fun run() {
         val issues = Expediter(
@@ -142,11 +165,18 @@ class CheckCommand : CliktCommand(name = "check") {
 }
 
 class PrintCommand(private val stdout: PrintStream) : CliktCommand(name = "print") {
-    private val platformDescriptors: String by option(help = "Gzipped TypeDescriptors proto file").required()
+    private val descriptors: String? by option(help = "Gzipped TypeDescriptors proto file")
+    private val platformDescriptors: String? by option(help = "Deprecated, use --descriptors")
+        .deprecated(null)
 
     override fun run() {
-        val descriptors = readPlatformDescriptors(File(platformDescriptors))
-        SignaturePrinter.print(descriptors, stdout)
+        if (platformDescriptors != null) {
+            warnDeprecated("--platform-descriptors", "--descriptors")
+        }
+
+        val file = descriptors ?: platformDescriptors ?: throw UsageError("Must specify --descriptors")
+
+        SignaturePrinter.print(readDescriptors(File(file)), stdout)
     }
 }
 

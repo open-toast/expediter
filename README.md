@@ -430,22 +430,22 @@ Expediter ships a simple CLI packaged as an uberjar. It exposes three subcommand
 
 ### `check`
 
-Scan application classes and report binary incompatibilities against a platform, writing the issue report to `--output` as JSON.
+Scan application classes and report binary incompatibilities against a boot classpath, writing the issue report to `--output` as JSON.
 
 ```
 java -jar cli-<version>-all.jar check \
   --project-classes=classes/ \
   --libraries=lib/lib1.jar \
   --libraries=lib/lib2.jar \
-  --jvm-platform=17 \
+  --boot-jvm-version=17 \
   --output=expediter.json
 ```
 
-The boot classpath can be provided either as `--jvm-platform=<version>` or as `--platform-descriptors=<file>` pointing to a gzipped `TypeDescriptors` proto file (the same format produced by `describe`). Provided classes, which are not inspected, can be added with `--provided-libraries=<jar>` and `--provided-descriptors=<file>`. Known issues can be suppressed with one or more `--ignores-files` arguments.
+The boot classpath is `--boot-jvm-version=<version>`, `--boot-descriptors=<file>` pointing to a gzipped `TypeDescriptors` proto file (the same format produced by `describe`), `--boot-libraries=<jar>`, or a combination of them. Provided classes, which are not inspected, can be added with `--provided-libraries=<jar>` and `--provided-descriptors=<file>`. The older `--jvm-platform` and `--platform-descriptors` options are deprecated in favor of `--boot-jvm-version` and `--boot-descriptors`. Known issues can be suppressed with one or more `--ignores-files` arguments.
 
 ### `describe`
 
-Scan application classes and write their signatures to a gzipped `TypeDescriptors` proto file that is format-compatible with `--platform-descriptors` in `check`. Useful for publishing a custom platform descriptor.
+Scan application classes and write their signatures to a gzipped `TypeDescriptors` proto file that is format-compatible with `--boot-descriptors` and `--provided-descriptors` in `check`. Useful for publishing custom descriptors.
 
 ```
 java -jar cli-<version>-all.jar describe \
@@ -460,5 +460,5 @@ Read a gzipped `TypeDescriptors` proto file and emit a human-readable signature 
 
 ```
 java -jar cli-<version>-all.jar print \
-  --platform-descriptors=descriptors.pb.gz
+  --descriptors=descriptors.pb.gz
 ```
