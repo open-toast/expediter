@@ -34,6 +34,7 @@ import protokt.v1.toasttab.expediter.v1.TypeFlavor
 import strikt.api.expectThat
 import strikt.assertions.containsExactlyInAnyOrder
 import strikt.assertions.isEmpty
+import strikt.assertions.isEqualTo
 import java.io.File
 
 class CircularHierarchyTest {
@@ -73,6 +74,32 @@ class CircularHierarchyTest {
             Issue.CircularApplicationSuperType("lib/B", setOf("lib/A")),
             Issue.CircularApplicationSuperType("app/ExtendsA", setOf("lib/A"))
         )
+    }
+
+    @Test
+    fun `circular hierarchies are reported the same way regardless of the parallelism`() {
+        // many cycles, each of which is reached from both of its ends
+        val types = (1..200).flatMap { i ->
+            listOf(
+                appType("lib/A$i", "lib/B$i"),
+                appType("lib/B$i", "lib/A$i"),
+                appType("app/ExtendsA$i", "lib/A$i", "lib/B$i"),
+                appType("app/ExtendsB$i", "lib/B$i", "lib/A$i")
+            )
+        }
+
+        fun issues(parallelism: Int) = Expediter(
+            Ignore.NOTHING,
+            ApplicationTypeContainer.create(types),
+            InMemoryPlatformTypeProvider(listOf(descriptor("java/lang/Object", null))),
+            RootSelector.All
+        ).findIssues(parallelism)
+
+        val sequential = issues(1)
+
+        repeat(20) {
+            expectThat(issues(8)).isEqualTo(sequential)
+        }
     }
 
     @Test
