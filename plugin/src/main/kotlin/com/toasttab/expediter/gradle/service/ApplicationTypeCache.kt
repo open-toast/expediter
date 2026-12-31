@@ -18,10 +18,12 @@ package com.toasttab.expediter.gradle.service
 import com.toasttab.expediter.provider.ClasspathApplicationTypesProvider
 import com.toasttab.expediter.provider.JvmTypeProvider
 import com.toasttab.expediter.provider.PlatformTypeProvider
+import com.toasttab.expediter.scanner.defaultParallelism
 import com.toasttab.expediter.scanner.mapInParallel
 import com.toasttab.expediter.types.ApplicationType
 import com.toasttab.expediter.types.ApplicationTypeContainer
 import com.toasttab.expediter.types.ClassfileSource
+import org.gradle.api.provider.Property
 import org.gradle.api.services.BuildService
 import org.gradle.api.services.BuildServiceParameters
 import java.util.concurrent.ConcurrentHashMap
@@ -42,8 +44,19 @@ private value class Classpath(val sources: List<ClassfileSource>)
  *
  * On top of that, whole containers are cached per list of sources, which lets multiple checks
  * over the same application classes, e.g. against different platforms, share the same container.
+ *
+ * The sources of a classpath are parsed in parallel.
  */
-abstract class ApplicationTypeCache : BuildService<BuildServiceParameters.None>, AutoCloseable {
+abstract class ApplicationTypeCache : BuildService<ApplicationTypeCache.Parameters>, AutoCloseable {
+    interface Parameters : BuildServiceParameters {
+        /**
+         * The number of threads that parse the sources of a classpath.
+         */
+        val parallelism: Property<Int>
+    }
+
+    private val parallelism by lazy { parameters.parallelism.getOrElse(defaultParallelism()) }
+
     private val types = ConcurrentHashMap<ClassfileSource, List<ApplicationType>>()
     private val containers = ConcurrentHashMap<Classpath, ApplicationTypeContainer>()
     private val jvmPlatforms = ConcurrentHashMap<Int, JvmTypeProvider>()
@@ -64,11 +77,11 @@ abstract class ApplicationTypeCache : BuildService<BuildServiceParameters.None>,
     }
 
     fun resolve(files: Iterable<ClassfileSource>): ApplicationTypeContainer = containers.computeIfAbsent(Classpath(files.toList())) { classpath ->
-        // sources are parsed in parallel; each one is still parsed at most once
-        ApplicationTypeContainer.create(classpath.sources.mapInParallel(::types).flatten())
+        // each source is still parsed at most once
+        ApplicationTypeContainer.create(classpath.sources.mapInParallel(parallelism, ::types).flatten())
     }
 
     private fun types(source: ClassfileSource) = types.computeIfAbsent(source) {
-        ClasspathApplicationTypesProvider(listOf(it)).types()
+        ClasspathApplicationTypesProvider(listOf(it), parallelism = 1).types()
     }
 }

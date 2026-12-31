@@ -334,7 +334,7 @@ class ExpediterPluginIntegrationTest {
 
     @ParameterizedWithGradleVersions
     fun `cross library`(project: TestProject) {
-        project.buildAndFail("check")
+        project.buildAndFail("check", "-Pexpediter.parallelism=2")
 
         val report = IssueReport.fromJson(project.dir.resolve("build/expediter.json").readText())
 
