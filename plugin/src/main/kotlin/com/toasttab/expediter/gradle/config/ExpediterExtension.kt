@@ -46,6 +46,7 @@ abstract class ExpediterExtension(
 
     var failOnIssues: Boolean = false
         set(value) {
+            field = value
             defaultChecks.failOnIssues = value
         }
 
