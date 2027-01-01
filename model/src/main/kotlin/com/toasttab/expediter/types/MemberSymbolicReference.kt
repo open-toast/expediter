@@ -22,10 +22,14 @@ import protokt.v1.toasttab.expediter.v1.SymbolicReference
 data class MemberSymbolicReference(
     val name: String,
     val signature: String
-) {
+) : Comparable<MemberSymbolicReference> {
     override fun toString() = "$name$signature"
+
+    override fun compareTo(other: MemberSymbolicReference) = ORDER.compare(this, other)
 
     fun same(symbolicReference: SymbolicReference) = name == symbolicReference.name && signature == symbolicReference.signature
 
     fun isConstructor() = name == "<init>"
 }
+
+private val ORDER = compareBy<MemberSymbolicReference>({ it.name }, { it.signature })
